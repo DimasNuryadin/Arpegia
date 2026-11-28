@@ -76,6 +76,13 @@ export class LiveMicManager {
       };
     }
 
+    // Ensure any previous microphone stream or AudioContext is torn down cleanly first
+    if (this.mediaStream || this.audioCtx || this.sourceNode || this.analyserNode) {
+      this.stop();
+    }
+
+    let acquiredStream: MediaStream | null = null;
+
     try {
       // 1. Request raw, mono, unadulterated microphone stream for precise guitar pitch detection
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -87,6 +94,7 @@ export class LiveMicManager {
         },
       });
 
+      acquiredStream = stream;
       this.mediaStream = stream;
 
       // 2. Initialize AudioContext
@@ -118,6 +126,18 @@ export class LiveMicManager {
 
       return { success: true };
     } catch (err: unknown) {
+      // Release any already-opened microphone tracks and partial Web Audio state on failure
+      if (acquiredStream) {
+        acquiredStream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch {
+            // ignore
+          }
+        });
+      }
+      this.stop();
+
       const errorMsg =
         err instanceof Error ? err.message : "Microphone access denied or failed.";
       return { success: false, error: errorMsg };

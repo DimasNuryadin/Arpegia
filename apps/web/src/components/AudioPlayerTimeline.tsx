@@ -19,10 +19,9 @@ import {
   ZoomIn,
   ZoomOut,
   Music4,
-  Volume1,
 } from "lucide-react";
 import { ChordData } from "../types";
-import { guitarSynth } from "../lib/synth";
+import { guitarSynth, DEFAULT_GUITAR_VOLUME } from "../lib/synth";
 
 interface AudioPlayerTimelineProps {
   chords: ChordData[];
@@ -48,14 +47,21 @@ export function AudioPlayerTimeline({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [volume, setVolume] = useState(1.0);
+  const [volume, setVolume] = useState(0.5); // Default to 50% so background song does not overpower generated chords!
   const [isMuted, setIsMuted] = useState(false);
+  const [guitarVolume, setGuitarVolume] = useState<number>(() => {
+    return typeof guitarSynth?.getGuitarVolume === "function"
+      ? guitarSynth.getGuitarVolume()
+      : DEFAULT_GUITAR_VOLUME;
+  });
   const [synthAuditionEnabled, setSynthAuditionEnabled] = useState(true);
 
+  // Timeline UI state
   const [followPlayhead, setFollowPlayhead] = useState(true);
   const [pixelsPerSecond, setPixelsPerSecond] = useState(60);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playPromiseRef = useRef<Promise<void> | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const lastSynthChordRef = useRef<string | null>(null);
@@ -67,6 +73,11 @@ export function AudioPlayerTimeline({
       audioRef.current.volume = isMuted ? 0 : volume;
     }
   }, [volume, isMuted]);
+
+  // Sync guitar chord synth volume to Web Audio engine
+  useEffect(() => {
+    guitarSynth?.setGuitarVolume?.(synthAuditionEnabled ? guitarVolume : 0);
+  }, [guitarVolume, synthAuditionEnabled]);
 
   const audioUrl = useMemo(() => {
     if (!audioFile) return null;
@@ -173,19 +184,51 @@ export function AudioPlayerTimeline({
     });
   }, [currentTime, followPlayhead, pixelsPerSecond]);
 
+  // Safe playback controls that gracefully handle AbortError when play is interrupted by pause/scrub
+  const safePlay = useCallback(async () => {
+    if (!audioRef.current || !audioUrl) return;
+    try {
+      setIsPlaying(true);
+      const promise = audioRef.current.play();
+      playPromiseRef.current = promise;
+      await promise;
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        // Expected when play is interrupted by rapid pause or scrub; ignore silently
+        return;
+      }
+      console.warn("Audio playback error:", err);
+      setIsPlaying(false);
+    } finally {
+      playPromiseRef.current = null;
+    }
+  }, [audioUrl]);
+
+  const safePause = useCallback(async () => {
+    if (!audioRef.current) return;
+    if (playPromiseRef.current) {
+      try {
+        await playPromiseRef.current;
+      } catch {
+        // Ignored
+      }
+    }
+    audioRef.current.pause();
+    setIsPlaying(false);
+  }, []);
+
+  // Play / Pause toggle
   const togglePlay = useCallback(() => {
     if (audioRef.current && audioUrl) {
-      if (isPlaying) {
-        audioRef.current.pause();
-        setIsPlaying(false);
+      if (!audioRef.current.paused) {
+        safePause();
       } else {
-        audioRef.current.play().catch(console.error);
-        setIsPlaying(true);
+        safePlay();
       }
     } else {
       setIsPlaying((prev) => !prev);
     }
-  }, [isPlaying, audioUrl]);
+  }, [audioUrl, safePause, safePlay]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -354,26 +397,8 @@ export function AudioPlayerTimeline({
           </div>
         </div>
 
-        {/* Right: Secondary Controls */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setSynthAuditionEnabled(!synthAuditionEnabled)}
-            title={
-              synthAuditionEnabled
-                ? "Mute chord synth audition"
-                : "Enable chord synth audition"
-            }
-            className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-              synthAuditionEnabled
-                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-600/25 dark:border-emerald-500/30"
-                : "bg-inset text-ink-muted border-border-subtle hover:text-ink-primary"
-            }`}
-          >
-            <Volume1 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Synth</span>
-          </button>
-
+        {/* Right: Secondary Controls (Follow Playhead, Speed, Zoom) */}
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setFollowPlayhead(!followPlayhead)}
@@ -428,8 +453,14 @@ export function AudioPlayerTimeline({
               <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
+        </div>
+      </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 bg-inset border border-border-subtle rounded-lg px-2.5 h-[34px]">
+      {/* Audio Balance Mixer: Music Backing Track vs Generated Guitar Chord Synth */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-inset border border-border-subtle rounded-xl px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
+          {/* 1. Music Track Volume */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -437,22 +468,28 @@ export function AudioPlayerTimeline({
                 setIsMuted(nextMute);
                 if (audioRef.current) audioRef.current.muted = nextMute;
               }}
-              aria-label={isMuted ? "Unmute audio" : "Mute audio"}
-              className="text-ink-secondary hover:text-ink-primary cursor-pointer"
+              aria-label={isMuted ? "Unmute music track" : "Mute music track"}
+              title={isMuted ? "Unmute music" : "Mute music"}
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                isMuted
+                  ? "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                  : "bg-surface text-ink-secondary border-border-subtle hover:text-ink-primary"
+              }`}
             >
               {isMuted || volume === 0 ? (
                 <VolumeX className="w-3.5 h-3.5 text-rose-500" aria-hidden="true" />
               ) : (
-                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <Music4 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
               )}
             </button>
+            <span className="text-ink-secondary font-medium">Music</span>
             <input
               type="range"
               min="0"
               max="1"
               step="0.05"
               value={isMuted ? 0 : volume}
-              aria-label="Player volume"
+              aria-label="Music track volume"
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
                 setVolume(val);
@@ -462,9 +499,112 @@ export function AudioPlayerTimeline({
                   audioRef.current.muted = false;
                 }
               }}
-              className="w-16 h-1 accent-emerald-500 rounded-lg cursor-pointer"
+              className="w-20 sm:w-28 h-1.5 accent-sky-500 rounded-lg cursor-pointer"
+              title={`Music volume: ${isMuted ? "0%" : `${Math.round(volume * 100)}%`}`}
             />
+            <span className="text-[11px] tabular-nums text-sky-600 dark:text-sky-400 font-semibold min-w-[34px]">
+              {isMuted ? "0%" : `${Math.round(volume * 100)}%`}
+            </span>
           </div>
+
+          <div className="h-4 w-px bg-border-subtle hidden sm:block" />
+
+          {/* 2. Guitar Chord Synth Volume (Boostable up to 200%) */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSynthAuditionEnabled(!synthAuditionEnabled)}
+              aria-label={synthAuditionEnabled ? "Mute chord synth" : "Enable chord synth"}
+              title={
+                synthAuditionEnabled
+                  ? "Chord synth active: click to mute"
+                  : "Chord synth muted: click to enable"
+              }
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                synthAuditionEnabled
+                  ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-600/25 dark:border-emerald-500/30"
+                  : "bg-surface text-ink-muted border-border-subtle hover:text-ink-primary"
+              }`}
+            >
+              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="text-ink-secondary font-medium">Chord Synth</span>
+            <input
+              type="range"
+              min="0"
+              max="2.0"
+              step="0.05"
+              value={synthAuditionEnabled ? guitarVolume : 0}
+              aria-label="Chord synth volume"
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                setGuitarVolume(val);
+                setSynthAuditionEnabled(true);
+                guitarSynth?.setGuitarVolume?.(val);
+              }}
+              className="w-20 sm:w-28 h-1.5 accent-emerald-500 rounded-lg cursor-pointer"
+              title={`Chord synth volume: ${!synthAuditionEnabled ? "OFF" : `${Math.round(guitarVolume * 100)}%`}`}
+            />
+            <span className="text-[11px] tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold min-w-[38px]">
+              {!synthAuditionEnabled ? "OFF" : `${Math.round(guitarVolume * 100)}%`}
+            </span>
+          </div>
+        </div>
+
+        {/* Quick Balance Presets */}
+        <div className="flex items-center gap-1.5 text-[11px] font-mono">
+          <span className="text-ink-muted mr-1 hidden md:inline">Balance:</span>
+          <button
+            type="button"
+            onClick={() => {
+              setVolume(0);
+              setIsMuted(true);
+              setGuitarVolume(1.5);
+              setSynthAuditionEnabled(true);
+              guitarSynth?.setGuitarVolume?.(1.5);
+              if (audioRef.current) audioRef.current.muted = true;
+            }}
+            className="px-2 py-1 rounded-md bg-surface hover:bg-elevated border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+            title="Mute backing track, listen 100% to AI guitar chords"
+          >
+            Solo Chord
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setVolume(0.25);
+              setIsMuted(false);
+              setGuitarVolume(1.4);
+              setSynthAuditionEnabled(true);
+              guitarSynth?.setGuitarVolume?.(1.4);
+              if (audioRef.current) {
+                audioRef.current.volume = 0.25;
+                audioRef.current.muted = false;
+              }
+            }}
+            className="px-2 py-1 rounded-md bg-surface hover:bg-elevated border border-border-subtle text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+            title="Soft music (25%), prominent guitar chords (140%)"
+          >
+            Chord Focus
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setVolume(0.5);
+              setIsMuted(false);
+              setGuitarVolume(1.25);
+              setSynthAuditionEnabled(true);
+              guitarSynth?.setGuitarVolume?.(1.25);
+              if (audioRef.current) {
+                audioRef.current.volume = 0.5;
+                audioRef.current.muted = false;
+              }
+            }}
+            className="px-2 py-1 rounded-md bg-surface hover:bg-elevated border border-border-subtle text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+            title="Balanced mix (Music 50%, Guitar Chords 125%)"
+          >
+            Balanced
+          </button>
         </div>
       </div>
 

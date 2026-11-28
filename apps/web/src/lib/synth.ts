@@ -31,6 +31,8 @@ export interface GuitarInstrumentMeta {
   description: string;
 }
 
+export const DEFAULT_GUITAR_VOLUME = 1.25;
+
 export const GUITAR_INSTRUMENTS: GuitarInstrumentMeta[] = [
   {
     id: "acoustic_guitar_steel",
@@ -196,9 +198,12 @@ class GuitarAudioEngine {
     (instrument: GuitarInstrumentType, isReady: boolean) => void
   > = new Set();
 
-  // Master Gain & Reverb Node
+  // Master Gain, Guitar Gain, Compressor & Reverb Node
   private masterGain: GainNode | null = null;
+  private guitarGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private reverbNode: ConvolverNode | null = null;
+  private guitarVolume = 1.25;
 
   public initCtx(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -209,17 +214,25 @@ class GuitarAudioEngine {
           .webkitAudioContext;
       this.ctx = new AudioCtx();
 
-      // Master output stage with Studio Dynamics Limiter/Compressor
+      // Dedicated Guitar Gain Node (scales from 0.0 to 2.5)
+      this.guitarGain = this.ctx.createGain();
+      this.guitarGain.gain.setValueAtTime(this.guitarVolume, this.ctx.currentTime);
+
+      // Studio Dynamics Limiter/Compressor to maintain warm punch without digital clipping
       const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-18, this.ctx.currentTime);
-      compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+      compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+      compressor.knee.setValueAtTime(10, this.ctx.currentTime);
       compressor.ratio.setValueAtTime(4.0, this.ctx.currentTime);
       compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
-      compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+      compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+      this.compressor = compressor;
 
+      // Master output stage with boosted gain headroom
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(1.4, this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(1.8, this.ctx.currentTime);
 
+      // Routing: guitarGain -> compressor -> masterGain -> destination
+      this.guitarGain.connect(compressor);
       compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
@@ -262,10 +275,12 @@ class GuitarAudioEngine {
       convolver.buffer = impulse;
 
       const reverbGain = ctx.createGain();
-      reverbGain.gain.setValueAtTime(0.18, ctx.currentTime);
+      reverbGain.gain.setValueAtTime(0.22, ctx.currentTime);
 
       convolver.connect(reverbGain);
-      if (this.masterGain) {
+      if (this.compressor) {
+        reverbGain.connect(this.compressor);
+      } else if (this.masterGain) {
         reverbGain.connect(this.masterGain);
       }
       this.reverbNode = convolver;
@@ -295,6 +310,8 @@ class GuitarAudioEngine {
       const instance = Soundfont(ctx, {
         instrument,
         kit: "MusyngKite",
+        destination: this.guitarGain || this.masterGain || ctx.destination,
+        volume: 130,
       }) as unknown as SmplrInstance;
 
       this.smplrInstances.set(instrument, instance);
@@ -353,9 +370,24 @@ class GuitarAudioEngine {
     this.loadSoundfontInstrument(instrument).catch(() => {});
   }
 
-  public getAvailableInstruments(): GuitarInstrumentMeta[] {
+  public getAvailableInstruments = (): GuitarInstrumentMeta[] => {
     return GUITAR_INSTRUMENTS;
-  }
+  };
+
+  public setGuitarVolume = (volume: number) => {
+    this.guitarVolume = Math.max(0, Math.min(2.5, volume));
+    if (this.guitarGain && this.ctx) {
+      try {
+        this.guitarGain.gain.setValueAtTime(this.guitarVolume, this.ctx.currentTime);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  public getGuitarVolume = (): number => {
+    return this.guitarVolume ?? DEFAULT_GUITAR_VOLUME;
+  };
 
   /**
    * High-Fidelity Karplus-Strong Physical Modeling Plucked String Voice (Instant & Zero-Lag Offline Fallback)
@@ -367,7 +399,7 @@ class GuitarAudioEngine {
     startTime: number,
     duration: number,
     technique: TabTechnique = "normal",
-    gainScale = 0.2
+    gainScale = 0.55
   ) {
     const safeDuration = Math.max(0.18, Math.min(3.8, duration));
 
@@ -383,72 +415,63 @@ class GuitarAudioEngine {
 
     const pluckFilter = ctx.createBiquadFilter();
     pluckFilter.type = "bandpass";
-    pluckFilter.frequency.setValueAtTime(Math.min(3200, freq * 3.5), startTime);
+    pluckFilter.frequency.setValueAtTime(Math.min(3600, freq * 3.5), startTime);
     pluckFilter.Q.setValueAtTime(1.8, startTime);
 
     const pluckGain = ctx.createGain();
-    pluckGain.gain.setValueAtTime(gainScale * 0.65, startTime);
-    pluckGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.016);
+    pluckGain.gain.setValueAtTime(gainScale * 0.85, startTime);
+    pluckGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.02);
 
     pluckNode.connect(pluckFilter);
     pluckFilter.connect(pluckGain);
 
-    // 2. Dual Oscillators for String Body (Fundamental Triangle + Overtone Sawtooth)
+    // 2. Triple Oscillators for String Body (Fundamental Sine + Body Triangle + Overtone Sawtooth)
     const bodyOsc = ctx.createOscillator();
     const harmonicOsc = ctx.createOscillator();
+    const subOsc = ctx.createOscillator();
     bodyOsc.type = "triangle";
     harmonicOsc.type = "sawtooth";
+    subOsc.type = "sine";
 
     // Articulation Pitch Shifts
-    if (technique === "slide") {
-      const startFreq = freq * Math.pow(2, -2 / 12);
-      bodyOsc.frequency.setValueAtTime(startFreq, startTime);
-      bodyOsc.frequency.exponentialRampToValueAtTime(
-        freq,
-        startTime + Math.min(0.12, safeDuration * 0.4)
-      );
-      harmonicOsc.frequency.setValueAtTime(startFreq, startTime);
-      harmonicOsc.frequency.exponentialRampToValueAtTime(
-        freq,
-        startTime + Math.min(0.12, safeDuration * 0.4)
-      );
-    } else if (technique === "bend") {
-      const bendTarget = freq * Math.pow(2, 2 / 12);
-      bodyOsc.frequency.setValueAtTime(freq, startTime);
-      bodyOsc.frequency.exponentialRampToValueAtTime(
-        bendTarget,
-        startTime + Math.min(0.24, safeDuration * 0.6)
-      );
-      harmonicOsc.frequency.setValueAtTime(freq, startTime);
-      harmonicOsc.frequency.exponentialRampToValueAtTime(
-        bendTarget,
-        startTime + Math.min(0.24, safeDuration * 0.6)
-      );
-    } else if (technique === "hammer-on" || technique === "pull-off") {
-      const offset = technique === "hammer-on" ? -2 : 2;
-      const prevFreq = freq * Math.pow(2, offset / 12);
-      bodyOsc.frequency.setValueAtTime(prevFreq, startTime);
-      bodyOsc.frequency.setValueAtTime(freq, startTime + 0.04);
-      harmonicOsc.frequency.setValueAtTime(prevFreq, startTime);
-      harmonicOsc.frequency.setValueAtTime(freq, startTime + 0.04);
-    } else {
-      bodyOsc.frequency.setValueAtTime(freq, startTime);
-      harmonicOsc.frequency.setValueAtTime(freq, startTime);
-    }
+    [bodyOsc, harmonicOsc, subOsc].forEach((osc) => {
+      if (technique === "slide") {
+        const startFreq = freq * Math.pow(2, -2 / 12);
+        osc.frequency.setValueAtTime(startFreq, startTime);
+        osc.frequency.exponentialRampToValueAtTime(
+          freq,
+          startTime + Math.min(0.12, safeDuration * 0.4)
+        );
+      } else if (technique === "bend") {
+        const bendTarget = freq * Math.pow(2, 2 / 12);
+        osc.frequency.setValueAtTime(freq, startTime);
+        osc.frequency.exponentialRampToValueAtTime(
+          bendTarget,
+          startTime + Math.min(0.24, safeDuration * 0.6)
+        );
+      } else if (technique === "hammer-on" || technique === "pull-off") {
+        const offset = technique === "hammer-on" ? -2 : 2;
+        const prevFreq = freq * Math.pow(2, offset / 12);
+        osc.frequency.setValueAtTime(prevFreq, startTime);
+        osc.frequency.setValueAtTime(freq, startTime + 0.04);
+      } else {
+        osc.frequency.setValueAtTime(freq, startTime);
+      }
+    });
 
     // 3. Guitar Body Resonance Filter (Wooden Top-plate & Helmholtz Cavity)
     const woodResonance = ctx.createBiquadFilter();
     woodResonance.type = "peaking";
     woodResonance.frequency.setValueAtTime(215, startTime); // Dreadnought guitar top-plate resonance
     woodResonance.Q.setValueAtTime(2.4, startTime);
-    woodResonance.gain.setValueAtTime(4.5, startTime);
+    woodResonance.gain.setValueAtTime(5.0, startTime);
 
     // 4. Lowpass String Damping Filter (Harmonics decay faster than fundamental)
     const dampingFilter = ctx.createBiquadFilter();
     dampingFilter.type = "lowpass";
     dampingFilter.Q.setValueAtTime(2.0, startTime);
-    const initialCutoff = Math.min(5200, freq * 8);
-    const sustainCutoff = Math.max(340, freq * 1.5);
+    const initialCutoff = Math.min(5600, freq * 8);
+    const sustainCutoff = Math.max(360, freq * 1.5);
     dampingFilter.frequency.setValueAtTime(initialCutoff, startTime);
     dampingFilter.frequency.exponentialRampToValueAtTime(
       sustainCutoff,
@@ -458,13 +481,14 @@ class GuitarAudioEngine {
     // 5. Amplitude Envelope
     const voiceGain = ctx.createGain();
     const harmonicGain = ctx.createGain();
+    const subGain = ctx.createGain();
     const attackTime =
       technique === "hammer-on" || technique === "pull-off" ? 0.015 : 0.006;
 
     voiceGain.gain.setValueAtTime(0.0001, startTime);
-    voiceGain.gain.linearRampToValueAtTime(gainScale, startTime + attackTime);
+    voiceGain.gain.linearRampToValueAtTime(gainScale * 1.35, startTime + attackTime);
     voiceGain.gain.exponentialRampToValueAtTime(
-      gainScale * 0.65,
+      gainScale * 0.85,
       startTime + Math.min(0.25, safeDuration * 0.4)
     );
     voiceGain.gain.exponentialRampToValueAtTime(
@@ -472,20 +496,29 @@ class GuitarAudioEngine {
       startTime + safeDuration
     );
 
-    harmonicGain.gain.setValueAtTime(0.45, startTime);
+    harmonicGain.gain.setValueAtTime(0.5, startTime);
     harmonicGain.gain.exponentialRampToValueAtTime(
-      0.08,
+      0.1,
       startTime + Math.min(0.2, safeDuration * 0.45)
+    );
+
+    subGain.gain.setValueAtTime(0.65, startTime);
+    subGain.gain.exponentialRampToValueAtTime(
+      0.15,
+      startTime + Math.min(0.3, safeDuration * 0.5)
     );
 
     // Routing
     bodyOsc.connect(woodResonance);
     harmonicOsc.connect(harmonicGain);
     harmonicGain.connect(woodResonance);
+    subOsc.connect(subGain);
+    subGain.connect(woodResonance);
+
     woodResonance.connect(dampingFilter);
     dampingFilter.connect(voiceGain);
 
-    const dest = this.masterGain || ctx.destination;
+    const dest = this.guitarGain || this.masterGain || ctx.destination;
     voiceGain.connect(dest);
     pluckGain.connect(dest);
 
@@ -498,10 +531,12 @@ class GuitarAudioEngine {
     pluckNode.start(startTime);
     bodyOsc.start(startTime);
     harmonicOsc.start(startTime);
+    subOsc.start(startTime);
 
     bodyOsc.stop(startTime + safeDuration + 0.05);
     harmonicOsc.stop(startTime + safeDuration + 0.05);
-    pluckNode.stop(startTime + 0.02);
+    subOsc.stop(startTime + safeDuration + 0.05);
+    pluckNode.stop(startTime + 0.03);
   }
 
   /**
@@ -510,8 +545,8 @@ class GuitarAudioEngine {
   public triggerNote(
     noteTarget: string | number,
     startTime: number,
-    duration = 1.6,
-    velocity = 85,
+    duration = 1.8,
+    velocity = 95,
     technique: TabTechnique = "normal"
   ) {
     const ctx = this.initCtx();
@@ -526,7 +561,7 @@ class GuitarAudioEngine {
           note: noteTarget,
           time: startTime,
           duration,
-          velocity,
+          velocity: Math.min(127, Math.round(velocity * 1.3)),
         });
         return;
       } catch {
@@ -542,7 +577,7 @@ class GuitarAudioEngine {
       freq = NOTE_FREQS[noteTarget];
     }
 
-    const gainScale = Math.min(1.0, (velocity / 127) * 0.92);
+    const gainScale = Math.min(1.5, (velocity / 127) * 1.45);
     this.triggerPhysicalPluckedVoice(
       ctx,
       freq,
@@ -556,7 +591,7 @@ class GuitarAudioEngine {
   /**
    * Play a chord by name with natural acoustic downstrum delay (25-35ms between strings)
    */
-  public playChord(chordName: string, duration = 1.8) {
+  public playChord(chordName: string, duration = 2.0) {
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -569,10 +604,10 @@ class GuitarAudioEngine {
     notes.forEach((noteName, idx) => {
       // Humanized micro-delay for realistic guitar strumming
       const humanJitter = (Math.random() - 0.5) * 0.003;
-      const strumDelay = idx * 0.032 + humanJitter;
+      const strumDelay = idx * 0.034 + humanJitter;
 
       // Dynamics: punchy bass root note, balanced inner strings, clear treble
-      const velocity = idx === 0 ? 100 : idx === notes.length - 1 ? 92 : 84;
+      const velocity = idx === 0 ? 120 : idx === notes.length - 1 ? 110 : 102;
 
       this.triggerNote(
         noteName,
@@ -591,7 +626,7 @@ class GuitarAudioEngine {
     diagram: ChordDiagram,
     tuning: string[] = DEFAULT_GUITAR_TUNING,
     capo = 0,
-    duration = 2.0
+    duration = 2.2
   ) {
     const ctx = this.initCtx();
     if (!ctx) return;
@@ -612,7 +647,7 @@ class GuitarAudioEngine {
 
       const humanJitter = (Math.random() - 0.5) * 0.003;
       const strumDelay = strumIdx * 0.034 + humanJitter;
-      const velocity = strumIdx === 0 ? 102 : 88;
+      const velocity = strumIdx === 0 ? 122 : 106;
       strumIdx++;
 
       this.triggerNote(
@@ -648,19 +683,19 @@ class GuitarAudioEngine {
 
     const baseDur =
       voice === "percussive"
-        ? 0.16
+        ? 0.18
         : voice === "bass"
-        ? Math.max(0.65, Math.min(2.8, (note.duration ?? 0.85) * 1.2))
-        : Math.max(0.4, Math.min(2.4, note.duration ?? 0.65));
+        ? Math.max(0.65, Math.min(2.8, (note.duration ?? 0.85) * 1.25))
+        : Math.max(0.4, Math.min(2.4, note.duration ?? 0.7));
 
     const velocity =
       voice === "bass"
-        ? 102
+        ? 122
         : voice === "melody"
-        ? 96
+        ? 116
         : voice === "percussive"
-        ? 72
-        : 86;
+        ? 86
+        : 106;
 
     this.triggerNote(
       note_name || midi,

@@ -205,9 +205,22 @@ select,
   color: var(--ink-primary) !important;
 }
 
+/* Ensure SVG text, fret numbers, and glyphs render clean, crisp, and beautifully engraved */
+.at-surface {
+  position: relative !important;
+  z-index: 10 !important;
+}
+
 .dark .at-surface svg text,
 .dark .alphaTab svg text {
   fill: #f4f4f5 !important;
+}
+
+/* Cursors wrapper sits BEHIND the fret numbers and notation text (z-index: 5) */
+.at-cursors {
+  position: absolute !important;
+  z-index: 5 !important;
+  pointer-events: none !important;
 }
 
 :root:not(.dark) .at-surface svg text,
@@ -218,34 +231,56 @@ select,
 /* Bar cursor */
 .at-cursor-bar {
   background: rgba(16, 185, 129, 0.1) !important;
-  border-left: 2px solid rgba(16, 185, 129, 0.5) !important;
-  border-right: 2px solid rgba(16, 185, 129, 0.5) !important;
-  border-radius: 4px;
-  pointer-events: none;
-  z-index: 10;
-  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  border-left: 2px solid rgba(16, 185, 129, 0.55) !important;
+  border-right: 2px solid rgba(16, 185, 129, 0.55) !important;
+  border-radius: 4px !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
 }
 
-/* Beat cursor */
+/* Hide default scaled 100x alphaTab beat cursor to prevent 0.05px subpixel flicker */
 .at-cursor-beat {
-  background: #10b981 !important;
-  width: 2.5px !important;
-  border-radius: 2px;
-  pointer-events: none;
-  z-index: 25;
-  transform: translateZ(0);
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
-.at-cursor-beat::before {
-  content: "";
+/* Arpegia Custom DAW Playhead: 2px slim crisp beam behind numbers, with needle top & pin bottom */
+.arpegia-beat-cursor {
   position: absolute;
-  top: -4px;
-  left: 50%;
+  width: 2px;
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.75);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 5;
   transform: translateX(-50%);
+  will-change: left;
+}
+
+.arpegia-cursor-needle {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
   width: 8px;
   height: 8px;
+  background: #34d399;
+  border-radius: 1.5px;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.8);
+}
+
+.arpegia-cursor-pin {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 6px;
+  height: 6px;
   background: #10b981;
   border-radius: 50%;
+  box-shadow: 0 0 5px rgba(16, 185, 129, 0.8);
 }
 
 .at-selection {

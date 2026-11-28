@@ -2,10 +2,11 @@
  * Web Audio Edge DSP: High-Precision Guitar Pitch Detector & Tuner Engine
  *
  * Implements 60fps time-domain YIN (CMNDF) pitch extraction accelerated via Radix-2 FFT
- * cross-correlation + Float64 prefix-sum energies, 2nd-order Butterworth band-pass
- * pre-filtering (62 Hz HPF + adaptive LPF), subharmonic/octave verification, 3-point
- * parabolic interpolation, and fundamental partial refinement for wound-string
- * inharmonicity immunity (< ±0.5 cent accuracy across E2/D2 through E4).
+ * cross-correlation + Float64 prefix-sum energies, stationary 50/60 Hz hum pre-cancellation,
+ * narrow 50/60 Hz Biquad Notches (Q = 12), 2nd-order Butterworth band-pass pre-filtering
+ * (64 Hz HPF + adaptive LPF), strict interior valley selection, subharmonic/octave &
+ * manual-lock divisor-lag verification, 3-point parabolic interpolation, and bounded
+ * fundamental partial refinement for wound-string inharmonicity immunity (< ±0.5 cent).
  */
 
 import type {
@@ -206,17 +207,23 @@ interface FftPlan {
 }
 
 let cachedFftPlan: FftPlan | null = null;
-let scratchFilterA = new Float64Array(0);
-let scratchFilterB = new Float64Array(0);
+let scratchWorkA = new Float64Array(0);
+let scratchPreLpf = new Float64Array(0);
+let scratchFiltered = new Float64Array(0);
 let scratchSqPrefix = new Float64Array(0);
 let scratchDiff = new Float64Array(0);
 let scratchCmndf = new Float64Array(0);
 let scratchHannWindow = new Float64Array(0);
 
+const MANUAL_LOCK_WINDOW_CENTS = 250;
+const MANUAL_LOCK_LOWER_RATIO = Math.pow(2, -MANUAL_LOCK_WINDOW_CENTS / 1200);
+const MANUAL_LOCK_UPPER_RATIO = Math.pow(2, MANUAL_LOCK_WINDOW_CENTS / 1200);
+
 function ensureFilterScratch(len: number): void {
-  if (scratchFilterA.length < len) {
-    scratchFilterA = new Float64Array(len);
-    scratchFilterB = new Float64Array(len);
+  if (scratchWorkA.length < len) {
+    scratchWorkA = new Float64Array(len);
+    scratchPreLpf = new Float64Array(len);
+    scratchFiltered = new Float64Array(len);
   }
   if (scratchSqPrefix.length < len + 1) {
     scratchSqPrefix = new Float64Array(len + 1);
@@ -346,6 +353,47 @@ function fftInPlace(
 }
 
 /**
+ * Narrow Biquad Notch Filter (Direct Form II Transposed) for 50/60 Hz mains hum rejection.
+ */
+function applyNotchBiquad(
+  input: ArrayLike<number>,
+  output: Float64Array,
+  length: number,
+  sampleRate: number,
+  centerHz: number,
+  q: number
+): void {
+  if (centerHz <= 0 || centerHz >= sampleRate * 0.45) {
+    for (let i = 0; i < length; i++) {
+      output[i] = input[i];
+    }
+    return;
+  }
+
+  const w0 = (2 * Math.PI * centerHz) / sampleRate;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const alpha = sinW0 / (2 * q);
+
+  const invA0 = 1 / (1 + alpha);
+  const b0 = invA0;
+  const b1 = -2 * cosW0 * invA0;
+  const b2 = invA0;
+  const a1 = b1;
+  const a2 = (1 - alpha) * invA0;
+
+  let z1 = 0;
+  let z2 = 0;
+  for (let i = 0; i < length; i++) {
+    const x = input[i];
+    const y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    output[i] = y;
+  }
+}
+
+/**
  * 2nd-Order Butterworth Biquad Filter (Direct Form II Transposed, Q = 1/sqrt(2))
  */
 function applyButterworthBiquad(
@@ -397,9 +445,6 @@ function applyButterworthBiquad(
 }
 
 /**
- * Evaluates Hann-windowed DTFT magnitude at an exact continuous frequency `freqHz`.
- */
-/**
  * Evaluates Hann-windowed complex DTFT (re, im) at an exact continuous frequency `freqHz`.
  */
 function dtftComplex(
@@ -450,17 +495,78 @@ function dtftMagnitude(
 }
 
 /**
+ * Subtracts stationary 50 Hz and 60 Hz mains hum components from the DC-removed signal
+ * into `output` before high-Q Biquad Notch filtering.
+ *
+ * Eliminates the ~64 ms startup ringing transient that a Q=12 notch filter would otherwise
+ * produce on strong 50/60 Hz hum inside a 170 ms window, while leaving D2 (73.42 Hz) and
+ * above untouched (<1% Hann sidelobe leakage at >= 120 ms window duration).
+ */
+function removeDcAndStationaryMainsHum(
+  input: Float32Array,
+  output: Float64Array,
+  length: number,
+  sampleRate: number,
+  dcOffset: number
+): void {
+  const durationSec = length / sampleRate;
+  if (durationSec < 0.12) {
+    for (let i = 0; i < length; i++) {
+      output[i] = input[i] - dcOffset;
+    }
+    return;
+  }
+
+  const window = ensureHannWindow(length);
+  const hum50 = dtftComplex(input, 0, length, window, 50, sampleRate, dcOffset);
+  const hum60 = dtftComplex(input, 0, length, window, 60, sampleRate, dcOffset);
+
+  // Exact Hann window sum is (length - 1) / 2; for A*cos(w*n + phi), X(w) = (sumW/2) * A * e^{i*phi}
+  const scale = 2 / Math.max(1, (length - 1) * 0.5);
+  const a50Re = hum50.re * scale;
+  const a50Im = hum50.im * scale;
+  const a60Re = hum60.re * scale;
+  const a60Im = hum60.im * scale;
+
+  const w50 = (2 * Math.PI * 50) / sampleRate;
+  const w60 = (2 * Math.PI * 60) / sampleRate;
+  const cos50 = Math.cos(w50);
+  const sin50 = Math.sin(w50);
+  const cos60 = Math.cos(w60);
+  const sin60 = Math.sin(w60);
+
+  let c50 = 1;
+  let s50 = 0;
+  let c60 = 1;
+  let s60 = 0;
+
+  for (let i = 0; i < length; i++) {
+    let v = input[i] - dcOffset;
+    v -= a50Re * c50 - a50Im * s50;
+    v -= a60Re * c60 - a60Im * s60;
+    output[i] = v;
+
+    const nc50 = c50 * cos50 - s50 * sin50;
+    const ns50 = s50 * cos50 + c50 * sin50;
+    c50 = nc50;
+    s50 = ns50;
+
+    const nc60 = c60 * cos60 - s60 * sin60;
+    const ns60 = s60 * cos60 + c60 * sin60;
+    c60 = nc60;
+    s60 = ns60;
+  }
+}
+
+/**
  * Refines a coarse fundamental estimate onto the fundamental spectral peak using
  * golden-section maximization of the Hann-windowed DTFT magnitude within a tight
- * ±15 cents bracket around `coarseFreqHz` on the transient-free DC-removed signal.
- *
- * For low strings near mains hum (< 90 Hz, e.g. D2 = 73.42 Hz / E2 = 82.41 Hz),
- * estimates and subtracts any detected 50/60 Hz hum tone before peak refinement so
- * spectral sidelobes never pull low-string pitch estimates.
+ * ±15 cents bracket around `coarseFreqHz` on the transient-free DC-removed &
+ * hum-canceled signal.
  *
  * Eliminates systematic sharp bias (+1.5 to +3.5 cents) on wound guitar strings
- * with stiffness inharmonicity (B ≈ 0.0004) where time-domain difference functions
- * weight the n-th partial by n^2 * a_n^2.
+ * with stiffness inharmonicity (B ≈ 0.0004..0.0006) where time-domain difference
+ * functions weight the n-th partial by n^2 * a_n^2.
  */
 function refineFundamentalPeak(
   signal: ArrayLike<number>,
@@ -477,10 +583,6 @@ function refineFundamentalPeak(
   }
 
   const window = ensureHannWindow(length);
-  let targetSignal: ArrayLike<number> = signal;
-  let targetOffset = offset;
-  let targetDc = dcOffset;
-
   const mag1 = dtftMagnitude(signal, offset, length, window, coarseFreqHz, sampleRate, dcOffset);
   const mag2 = dtftMagnitude(
     signal,
@@ -497,70 +599,17 @@ function refineFundamentalPeak(
     return coarseFreqHz;
   }
 
-  // Cancel 50/60 Hz mains hum sidelobe interference on low strings (< 90 Hz)
-  if (coarseFreqHz < 90) {
-    const hum60 = dtftComplex(signal, offset, length, window, 60, sampleRate, dcOffset);
-    const hum50 = dtftComplex(signal, offset, length, window, 50, sampleRate, dcOffset);
-    const cancel60 = hum60.mag > mag1 * 0.08;
-    const cancel50 = hum50.mag > mag1 * 0.08;
-
-    if (cancel60 || cancel50) {
-      ensureFilterScratch(length);
-      // Exact Hann window sum is (length - 1) / 2; for A*cos(w*n + phi), X(w) = (sumW/2) * A * e^{i*phi}
-      const scale = 2 / Math.max(1, (length - 1) * 0.5);
-      const a60Re = cancel60 ? hum60.re * scale : 0;
-      const a60Im = cancel60 ? hum60.im * scale : 0;
-      const a50Re = cancel50 ? hum50.re * scale : 0;
-      const a50Im = cancel50 ? hum50.im * scale : 0;
-
-      const w60 = (2 * Math.PI * 60) / sampleRate;
-      const w50 = (2 * Math.PI * 50) / sampleRate;
-      const cos60 = Math.cos(w60);
-      const sin60 = Math.sin(w60);
-      const cos50 = Math.cos(w50);
-      const sin50 = Math.sin(w50);
-
-      let c60 = 1;
-      let s60 = 0;
-      let c50 = 1;
-      let s50 = 0;
-
-      for (let i = 0; i < length; i++) {
-        let v = signal[offset + i] - dcOffset;
-        if (cancel60) {
-          v -= a60Re * c60 - a60Im * s60;
-          const nc = c60 * cos60 - s60 * sin60;
-          const ns = s60 * cos60 + c60 * sin60;
-          c60 = nc;
-          s60 = ns;
-        }
-        if (cancel50) {
-          v -= a50Re * c50 - a50Im * s50;
-          const nc = c50 * cos50 - s50 * sin50;
-          const ns = s50 * cos50 + c50 * sin50;
-          c50 = nc;
-          s50 = ns;
-        }
-        scratchFilterA[i] = v;
-      }
-
-      targetSignal = scratchFilterA;
-      targetOffset = 0;
-      targetDc = 0;
-    }
-  }
-
   // Search symmetrically within [-15 cents, +15 cents] around coarseFreqHz
   let a = coarseFreqHz * Math.pow(2, -15 / 1200);
   let b = coarseFreqHz * Math.pow(2, 15 / 1200);
-  const magA = dtftMagnitude(targetSignal, targetOffset, length, window, a, sampleRate, targetDc);
-  const magB = dtftMagnitude(targetSignal, targetOffset, length, window, b, sampleRate, targetDc);
+  const magA = dtftMagnitude(signal, offset, length, window, a, sampleRate, dcOffset);
+  const magB = dtftMagnitude(signal, offset, length, window, b, sampleRate, dcOffset);
 
   const invPhi = (Math.sqrt(5) - 1) / 2; // ~0.618034
   let c = b - invPhi * (b - a);
   let d = a + invPhi * (b - a);
-  let fc = dtftMagnitude(targetSignal, targetOffset, length, window, c, sampleRate, targetDc);
-  let fd = dtftMagnitude(targetSignal, targetOffset, length, window, d, sampleRate, targetDc);
+  let fc = dtftMagnitude(signal, offset, length, window, c, sampleRate, dcOffset);
+  let fd = dtftMagnitude(signal, offset, length, window, d, sampleRate, dcOffset);
 
   // 14 iterations narrow a 30-cent bracket to 30 * 0.618^14 ≈ 0.036 cents
   for (let iter = 0; iter < 14; iter++) {
@@ -569,13 +618,13 @@ function refineFundamentalPeak(
       c = d;
       fc = fd;
       d = a + invPhi * (b - a);
-      fd = dtftMagnitude(targetSignal, targetOffset, length, window, d, sampleRate, targetDc);
+      fd = dtftMagnitude(signal, offset, length, window, d, sampleRate, dcOffset);
     } else {
       b = d;
       d = c;
       fd = fc;
       c = b - invPhi * (b - a);
-      fc = dtftMagnitude(targetSignal, targetOffset, length, window, c, sampleRate, targetDc);
+      fc = dtftMagnitude(signal, offset, length, window, c, sampleRate, dcOffset);
     }
   }
 
@@ -597,15 +646,19 @@ function refineFundamentalPeak(
  * 60fps Precision Guitar Pitch Detector
  *
  * Pipeline:
- * 1. RMS noise gate (configurable; default 0.008)
- * 2. Zero-transient 2nd-order Butterworth Band-Pass:
- *    - HPF @ 62 Hz (Q = 0.7071): removes DC, subsonic motion, and attenuates 50/60 Hz hum
- *    - LPF adaptive (Q = 0.7071): 370 Hz (Auto) or clamp(targetFreqHz * 1.65, 120, 420) (Manual)
- *    - Discards initial warmup transient samples: min(128, floor(N * 0.05))
+ * 1. Input sanitization (buffer length, finite sampleRate, NaN/Infinity sample rejection)
+ *    & RMS noise gate (configurable; default 0.008)
+ * 2. Stationary 50/60 Hz hum pre-cancellation + narrow 50 Hz & 60 Hz Biquad Notches (Q = 12)
+ *    + 2nd-order Butterworth HPF @ 64 Hz + adaptive 2nd-order Butterworth LPF:
+ *    - Auto: 370 Hz LPF, search [minFreqHz, maxFreqHz]
+ *    - Manual String Lock: LPF clamp(targetFreqHz * 1.65, 120, 420),
+ *      effMinFreq = max(minFreqHz, targetFreqHz * 0.865), ±250 cents final capture window
+ *    - Discards initial warmup transient samples: min(256, floor(N * 0.08))
  * 3. Exact YIN Cumulative Mean Normalized Difference Function (CMNDF) accelerated with
  *    Radix-2 FFT cross-correlation + Float64 cumulative square prefix sums
- * 4. YIN valley selection (threshold 0.12) + Subharmonic/Octave verification (2x, 3x, 4x tau
- *    within ±4% window with anti-false-drop spectral/depth guards)
+ * 4. Strict interior local-minimum selection (tau < maxLag, d'[tau] <= d'[tau-1] && d'[tau] < d'[tau+1])
+ *    + Subharmonic/Octave verification (Auto mode: 2x, 3x, 4x tau within ±4%)
+ *    + Divisor-lag & spectral anti-aliasing guard (Manual mode: rejects pure 2*f0/3*f0/4*f0)
  * 5. 3-point parabolic interpolation + bounded fundamental peak refinement for wound-string
  *    inharmonicity precision (< ±0.5 cent)
  */
@@ -614,26 +667,60 @@ export function detectPitchAutocorrelation(
   sampleRate: number,
   options?: PitchDetectionOptions
 ): RawPitchDetection {
-  const bufferLen = buffer.length;
-  if (bufferLen < 64 || sampleRate <= 0) {
+  if (
+    !buffer ||
+    buffer.length < 64 ||
+    !Number.isFinite(sampleRate) ||
+    sampleRate <= 0
+  ) {
     return { frequency: 0, confidence: 0, rms: 0 };
   }
 
-  const minFreqHz = options?.minFreqHz ?? 65;
-  const maxFreqHz = options?.maxFreqHz ?? 370;
-  const targetFreqHz = options?.targetFreqHz;
-  const clarityThreshold = options?.clarityThreshold ?? 0.8;
-  const rmsThreshold = options?.rmsThreshold ?? 0.008;
+  const bufferLen = buffer.length;
+  const minFreqHz =
+    typeof options?.minFreqHz === "number" && Number.isFinite(options.minFreqHz)
+      ? options.minFreqHz
+      : 65;
+  const maxFreqHz =
+    typeof options?.maxFreqHz === "number" && Number.isFinite(options.maxFreqHz)
+      ? options.maxFreqHz
+      : 370;
+  const targetFreqHz =
+    typeof options?.targetFreqHz === "number" &&
+    Number.isFinite(options.targetFreqHz) &&
+    options.targetFreqHz > 0
+      ? options.targetFreqHz
+      : undefined;
+  const rawClarityThreshold =
+    typeof options?.clarityThreshold === "number" &&
+    Number.isFinite(options.clarityThreshold)
+      ? options.clarityThreshold
+      : 0.8;
+  // Keep a minimal periodicity floor even if caller passes clarityThreshold=0 so
+  // non-periodic noise/DC cannot produce bogus pitch outputs.
+  const clarityThreshold = Math.max(0.25, Math.min(1, rawClarityThreshold));
+  const rmsThreshold =
+    typeof options?.rmsThreshold === "number" &&
+    Number.isFinite(options.rmsThreshold) &&
+    options.rmsThreshold >= 0
+      ? options.rmsThreshold
+      : 0.008;
 
-  // 1. Calculate RMS energy & mean on raw input buffer
+  // 1. Calculate RMS energy & mean while rejecting NaN / Infinity samples
   let sumSquares = 0;
   let sum = 0;
   for (let i = 0; i < bufferLen; i++) {
     const val = buffer[i];
+    if (!Number.isFinite(val)) {
+      return { frequency: 0, confidence: 0, rms: 0 };
+    }
     sum += val;
     sumSquares += val * val;
   }
   const rms = Math.sqrt(sumSquares / bufferLen);
+  if (!Number.isFinite(rms)) {
+    return { frequency: 0, confidence: 0, rms: 0 };
+  }
 
   if (rms < rmsThreshold) {
     return { frequency: 0, confidence: 0, rms };
@@ -641,15 +728,19 @@ export function detectPitchAutocorrelation(
 
   const mean = sum / bufferLen;
 
-  // 2. Band-Pass Pre-Filtering (2nd-Order Butterworth HPF 62Hz + Adaptive LPF)
-  const isManualLock = typeof targetFreqHz === "number" && targetFreqHz > 0;
+  // 2. Mains-Hum Rejection (Stationary 50/60 Hz Pre-Cancel + Q=12 Notches) + Band-Pass
+  const isManualLock = targetFreqHz !== undefined;
   const lpfCutoffHz = isManualLock
     ? Math.max(120, Math.min(420, targetFreqHz * 1.65))
     : 370;
 
-  const effMinFreq = isManualLock ? Math.max(40, targetFreqHz * 0.72) : minFreqHz;
+  // Manual String Lock keeps effMinFreq >= minFreqHz (65 Hz) and tightly bounds capture
+  // around ±250 cents to reject neighboring strings and 50/60 Hz hum.
+  const effMinFreq = isManualLock
+    ? Math.max(minFreqHz, targetFreqHz * 0.865)
+    : minFreqHz;
   const effMaxFreq = isManualLock
-    ? Math.min(sampleRate * 0.4, targetFreqHz * 1.38)
+    ? Math.min(sampleRate * 0.4, targetFreqHz * 1.16)
     : maxFreqHz;
 
   if (effMinFreq >= effMaxFreq) {
@@ -657,10 +748,26 @@ export function detectPitchAutocorrelation(
   }
 
   ensureFilterScratch(bufferLen);
-  applyButterworthBiquad(buffer, scratchFilterA, bufferLen, sampleRate, 62, "highpass", mean);
+  // Pre-cancel stationary 50/60 Hz hum (prevents Q=12 notch startup ringing on pure hum)
+  removeDcAndStationaryMainsHum(buffer, scratchWorkA, bufferLen, sampleRate, mean);
+  // Save a copy of transient-free DC+hum-canceled signal? We can run Notches + HPF next:
+  // Notch 50 Hz (Q=12) -> Notch 60 Hz (Q=12) -> 2nd-order Butterworth HPF @ 64 Hz
+  applyNotchBiquad(scratchWorkA, scratchPreLpf, bufferLen, sampleRate, 50, 12);
+  applyNotchBiquad(scratchPreLpf, scratchFiltered, bufferLen, sampleRate, 60, 12);
   applyButterworthBiquad(
-    scratchFilterA,
-    scratchFilterB,
+    scratchFiltered,
+    scratchPreLpf,
+    bufferLen,
+    sampleRate,
+    64,
+    "highpass",
+    0
+  );
+  // Adaptive 2nd-order Butterworth LPF into scratchFiltered (preserving scratchPreLpf for
+  // pre-LPF spectral harmonic verification in Manual Lock mode)
+  applyButterworthBiquad(
+    scratchPreLpf,
+    scratchFiltered,
     bufferLen,
     sampleRate,
     lpfCutoffHz,
@@ -669,7 +776,7 @@ export function detectPitchAutocorrelation(
   );
 
   // Discard initial filter warmup transient
-  const warmupSamples = Math.min(128, Math.floor(bufferLen * 0.05));
+  const warmupSamples = Math.min(256, Math.floor(bufferLen * 0.08));
   const sigLen = bufferLen - warmupSamples;
   if (sigLen < 64) {
     return { frequency: 0, confidence: 0, rms };
@@ -679,8 +786,13 @@ export function detectPitchAutocorrelation(
   const minLag = Math.max(2, Math.floor(sampleRate / effMaxFreq));
   const rawMaxLag = Math.ceil(sampleRate / effMinFreq);
   const maxPossibleLag = Math.floor(sigLen * 0.55);
-  const evalMaxLag = Math.min(maxPossibleLag, Math.ceil(rawMaxLag * 1.04) + 2);
-  const maxLag = Math.min(rawMaxLag, evalMaxLag - 1);
+  const evalMaxLag = Math.min(
+    maxPossibleLag,
+    Math.max(rawMaxLag + 2, Math.ceil(rawMaxLag * 1.04) + 2)
+  );
+  // Ensure maxLag <= evalMaxLag - 2 so strict interior check (tau + 1) and parabolic
+  // interpolation are always strictly inside computed CMNDF bounds.
+  const maxLag = Math.min(rawMaxLag, evalMaxLag - 2);
   const windowSize = sigLen - evalMaxLag;
 
   if (maxLag <= minLag + 2 || windowSize < 32) {
@@ -691,12 +803,19 @@ export function detectPitchAutocorrelation(
   // d(tau) = sum_{j=0}^{W-1} x[j]^2 + sum_{j=0}^{W-1} x[j+tau]^2 - 2 * sum_{j=0}^{W-1} x[j]*x[j+tau]
   scratchSqPrefix[0] = 0;
   for (let i = 0; i < sigLen; i++) {
-    const v = scratchFilterB[warmupSamples + i];
+    const v = scratchFiltered[warmupSamples + i];
     scratchSqPrefix[i + 1] = scratchSqPrefix[i] + v * v;
   }
 
   const baseEnergy = scratchSqPrefix[windowSize];
-  if (baseEnergy < 1e-12) {
+  const filteredRms = Math.sqrt(baseEnergy / windowSize);
+  // Reject signals whose in-band energy collapsed after DC/50Hz/60Hz/HPF filtering
+  // (prevents scale-invariant CMNDF from locking onto -60 dB hum/DC residuals).
+  if (
+    baseEnergy < 1e-12 ||
+    filteredRms < Math.max(1e-4, rmsThreshold * 0.12) ||
+    filteredRms < rms * 0.015
+  ) {
     return { frequency: 0, confidence: 0, rms };
   }
 
@@ -709,13 +828,13 @@ export function detectPitchAutocorrelation(
   const im = plan.im;
 
   for (let i = 0; i < windowSize; i++) {
-    const v = scratchFilterB[warmupSamples + i];
+    const v = scratchFiltered[warmupSamples + i];
     re[i] = v;
     im[i] = v;
   }
   for (let i = windowSize; i < sigLen; i++) {
     re[i] = 0;
-    im[i] = scratchFilterB[warmupSamples + i];
+    im[i] = scratchFiltered[warmupSamples + i];
   }
   for (let i = sigLen; i < fftN; i++) {
     re[i] = 0;
@@ -750,6 +869,7 @@ export function detectPitchAutocorrelation(
   fftInPlace(prodRe, prodIm, plan, true);
 
   // Build d(tau) and CMNDF d'(tau) for tau = 0..evalMaxLag
+  // (Automatically covers divisor lags floor(minLag/4)..evalMaxLag for Manual Lock guard)
   ensureYinScratch(evalMaxLag + 1);
   scratchDiff[0] = 0;
   scratchCmndf[0] = 1;
@@ -764,25 +884,38 @@ export function detectPitchAutocorrelation(
     scratchCmndf[tau] = runningSum > 1e-15 ? (diffVal * tau) / runningSum : 1;
   }
 
-  // 5. YIN Candidate Selection (first valley below yinThreshold = 0.12, else global min)
+  // 5. Strict Interior Local Minimum Candidate Selection
+  // Requires tau < maxLag and d'[tau] <= d'[tau - 1] && d'[tau] < d'[tau + 1] so a curve
+  // still descending toward a sub-minFreq tone (e.g. 60 Hz hum) can never lock at maxLag.
   const yinThreshold = 0.12;
   let selectedLag = -1;
 
-  for (let tau = minLag; tau <= maxLag; tau++) {
+  for (let tau = minLag; tau < maxLag; tau++) {
     if (scratchCmndf[tau] < yinThreshold) {
-      while (tau + 1 <= maxLag && scratchCmndf[tau + 1] <= scratchCmndf[tau]) {
+      while (tau + 1 < maxLag && scratchCmndf[tau + 1] <= scratchCmndf[tau]) {
         tau++;
       }
-      selectedLag = tau;
-      break;
+      if (
+        tau < maxLag &&
+        scratchCmndf[tau] <= scratchCmndf[tau - 1] &&
+        scratchCmndf[tau] < scratchCmndf[tau + 1]
+      ) {
+        selectedLag = tau;
+        break;
+      }
     }
   }
 
   if (selectedLag === -1) {
     let bestVal = Infinity;
-    for (let tau = minLag; tau <= maxLag; tau++) {
-      if (scratchCmndf[tau] < bestVal) {
-        bestVal = scratchCmndf[tau];
+    for (let tau = minLag; tau < maxLag; tau++) {
+      const val = scratchCmndf[tau];
+      if (
+        val < bestVal &&
+        val <= scratchCmndf[tau - 1] &&
+        val < scratchCmndf[tau + 1]
+      ) {
+        bestVal = val;
         selectedLag = tau;
       }
     }
@@ -792,9 +925,9 @@ export function detectPitchAutocorrelation(
     return { frequency: 0, confidence: 0, rms };
   }
 
-  // 6. Subharmonic / Octave Verification (k = 2, 3, 4 within ±4% window)
+  // 6a. Auto Mode: Subharmonic / Octave Verification (k = 2, 3, 4 within ±4% window)
   // Prevents +1 octave harmonic locking on low strings while guarding against
-  // false -1 octave drops on true fundamentals (G3, B3, E4) and 50/60 Hz hum.
+  // false -1 octave drops on true fundamentals (G3, B3, E4).
   const baseLag = selectedLag;
   let bestLag = baseLag;
   let bestCmndf = scratchCmndf[baseLag];
@@ -803,7 +936,7 @@ export function detectPitchAutocorrelation(
     const hannWindow = ensureHannWindow(sigLen);
     const baseFreq = sampleRate / baseLag;
     const baseMag = dtftMagnitude(
-      scratchFilterB,
+      scratchFiltered,
       warmupSamples,
       sigLen,
       hannWindow,
@@ -813,17 +946,22 @@ export function detectPitchAutocorrelation(
 
     for (const k of [2, 3, 4]) {
       const targetCenter = baseLag * k;
-      if (targetCenter > maxLag) break;
+      if (targetCenter >= maxLag) break;
 
       const winLow = Math.max(minLag, Math.floor(targetCenter * 0.96));
-      const winHigh = Math.min(evalMaxLag - 1, Math.ceil(targetCenter * 1.04));
+      const winHigh = Math.min(maxLag - 1, Math.ceil(targetCenter * 1.04));
       if (winLow >= winHigh) continue;
 
       let localBestLag = -1;
       let localBestVal = Infinity;
       for (let t = winLow; t <= winHigh; t++) {
-        if (scratchCmndf[t] < localBestVal) {
-          localBestVal = scratchCmndf[t];
+        const val = scratchCmndf[t];
+        if (
+          val < localBestVal &&
+          val <= scratchCmndf[t - 1] &&
+          val < scratchCmndf[t + 1]
+        ) {
+          localBestVal = val;
           localBestLag = t;
         }
       }
@@ -839,13 +977,11 @@ export function detectPitchAutocorrelation(
 
       if (!isMeaningfullyLower) continue;
 
-      // Verify spectral evidence of the subharmonic (f_k or non-multiple odd partials)
-      // and ensure it is not 50/60 Hz mains hum masquerading as a subharmonic of G3/E4.
       const candFreq = sampleRate / localBestLag;
       if (candFreq < effMinFreq) continue;
 
       const candMag = dtftMagnitude(
-        scratchFilterB,
+        scratchFiltered,
         warmupSamples,
         sigLen,
         hannWindow,
@@ -853,33 +989,11 @@ export function detectPitchAutocorrelation(
         sampleRate
       );
 
-      if (candFreq < 71) {
-        const hum60 = dtftMagnitude(
-          scratchFilterB,
-          warmupSamples,
-          sigLen,
-          hannWindow,
-          60,
-          sampleRate
-        );
-        const hum50 = dtftMagnitude(
-          scratchFilterB,
-          warmupSamples,
-          sigLen,
-          hannWindow,
-          50,
-          sampleRate
-        );
-        if (Math.max(hum60, hum50) >= candMag * 0.9) {
-          continue;
-        }
-      }
-
       // Check that either the candidate fundamental or an odd/non-k-multiple partial carries real energy
       let subharmonicEnergyRatio = baseMag > 1e-9 ? candMag / baseMag : 0;
       if (subharmonicEnergyRatio < 0.1 && k === 2 && candFreq * 3 < lpfCutoffHz * 1.2) {
         const thirdMag = dtftMagnitude(
-          scratchFilterB,
+          scratchFiltered,
           warmupSamples,
           sigLen,
           hannWindow,
@@ -895,6 +1009,51 @@ export function detectPitchAutocorrelation(
       if (subharmonicEnergyRatio >= 0.08) {
         bestLag = localBestLag;
         bestCmndf = localBestVal;
+      }
+    }
+  } else {
+    // 6b. Manual String Lock: Anti-Harmonic / Divisor-Lag Aliasing Guard (k = 2, 3, 4)
+    // Rejects pure 2*f0, 3*f0 (e.g. B3 when locked on E2), or 4*f0 signals that have a
+    // periodic CMNDF alias at k * T_true ≈ T_target but lack true fundamental energy at f_tau.
+    const hannWindow = ensureHannWindow(sigLen);
+    const candFreq = sampleRate / bestLag;
+    const fundMag = dtftMagnitude(
+      scratchPreLpf,
+      warmupSamples,
+      sigLen,
+      hannWindow,
+      candFreq,
+      sampleRate
+    );
+
+    for (const k of [2, 3, 4]) {
+      const divCenter = bestLag / k;
+      if (divCenter < 2) break;
+
+      const divLow = Math.max(2, Math.floor(divCenter * 0.94));
+      const divHigh = Math.min(bestLag - 1, Math.ceil(divCenter * 1.06));
+      let minDivCmndf = Infinity;
+      for (let t = divLow; t <= divHigh; t++) {
+        if (scratchCmndf[t] < minDivCmndf) {
+          minDivCmndf = scratchCmndf[t];
+        }
+      }
+
+      const harmonicFreq = candFreq * k;
+      if (harmonicFreq >= sampleRate * 0.45) continue;
+
+      if (minDivCmndf <= 0.22) {
+        const harmonicMag = dtftMagnitude(
+          scratchPreLpf,
+          warmupSamples,
+          sigLen,
+          hannWindow,
+          harmonicFreq,
+          sampleRate
+        );
+        if (harmonicMag > 1e-6 && fundMag < 0.06 * harmonicMag) {
+          return { frequency: 0, confidence: 0, rms };
+        }
       }
     }
   }
@@ -922,19 +1081,30 @@ export function detectPitchAutocorrelation(
 
   const coarseFreq = sampleRate / refinedLag;
   if (coarseFreq < effMinFreq * 0.95 || coarseFreq > effMaxFreq * 1.05) {
-    return { frequency: 0, confidence, rms };
+    return { frequency: 0, confidence: 0, rms };
   }
 
-  // 8. Bounded Fundamental Spectral Peak Refinement on transient-free DC-removed signal
-  // (cancels wound-string inharmonicity bias and filter transient skew)
+  // 8. Bounded Fundamental Spectral Peak Refinement on transient-free DC+hum-canceled signal
+  // (`scratchWorkA` holds DC-removed + stationary 50/60Hz pre-canceled signal with zero IIR transient)
   const frequency = refineFundamentalPeak(
-    buffer,
+    scratchWorkA,
     0,
     bufferLen,
     sampleRate,
     coarseFreq,
-    mean
+    0
   );
+
+  // Enforce strict ±250 cents capture window in Manual String Lock mode
+  if (isManualLock) {
+    const minAccepted = Math.max(minFreqHz, targetFreqHz * MANUAL_LOCK_LOWER_RATIO);
+    const maxAccepted = targetFreqHz * MANUAL_LOCK_UPPER_RATIO;
+    if (frequency < minAccepted || frequency > maxAccepted) {
+      return { frequency: 0, confidence: 0, rms };
+    }
+  } else if (frequency < minFreqHz || frequency > maxFreqHz) {
+    return { frequency: 0, confidence: 0, rms };
+  }
 
   return { frequency, confidence, rms };
 }

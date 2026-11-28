@@ -17,6 +17,7 @@ import {
   guitarSynth,
   GUITAR_INSTRUMENTS,
   GuitarInstrumentType,
+  DEFAULT_GUITAR_VOLUME,
 } from "../lib/synth";
 import { InteractiveTabEditor } from "./InteractiveTabEditor";
 import { ExportHubBar } from "./ExportHubBar";
@@ -32,6 +33,7 @@ import {
   X,
   Gauge,
   Filter,
+  Volume2,
 } from "lucide-react";
 
 interface TablatureViewerProps {
@@ -70,6 +72,11 @@ export function TablatureViewer({
   const [synthTime, setSynthTime] = useState<number>(0);
   const [synthSpeed, setSynthSpeed] = useState<number>(1.0);
   const [voiceFilter, setVoiceFilter] = useState<VoiceFilterMode>("all");
+  const [tabSynthVolume, setTabSynthVolume] = useState<number>(() => {
+    return typeof guitarSynth?.getGuitarVolume === "function"
+      ? guitarSynth.getGuitarVolume()
+      : DEFAULT_GUITAR_VOLUME;
+  });
 
   const [activeInstrument, setActiveInstrument] =
     useState<GuitarInstrumentType>(guitarSynth.getInstrument());
@@ -427,6 +434,28 @@ export function TablatureViewer({
                     isSampleLoaded ? "bg-emerald-500" : "bg-amber-500"
                   }`}
                 />
+              </span>
+            </div>
+
+            {/* Guitar Tone Volume Slider */}
+            <div className="flex items-center gap-1.5 px-2 border-l border-slate-700/60 text-xs font-mono text-slate-400">
+              <Volume2 className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+              <input
+                type="range"
+                min="0.2"
+                max="2.0"
+                step="0.05"
+                value={tabSynthVolume}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  setTabSynthVolume(val);
+                  guitarSynth?.setGuitarVolume?.(val);
+                }}
+                className="w-14 sm:w-16 h-1 bg-slate-700 accent-amber-400 rounded-lg cursor-pointer"
+                title={`Volume Gitar: ${Math.round(tabSynthVolume * 100)}%`}
+              />
+              <span className="text-[10px] text-amber-400 min-w-[28px] font-bold">
+                {Math.round(tabSynthVolume * 100)}%
               </span>
             </div>
           </div>

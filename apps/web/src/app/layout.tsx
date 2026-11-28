@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegistrar } from "../components/PwaRegistrar";
 import "./globals.css";
+import { StudioProvider } from "../context/StudioContext";
+import { AppShell } from "../components/AppShell";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -66,9 +68,11 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-dvh flex flex-col bg-canvas text-ink-primary selection:bg-emerald-500/25 selection:text-emerald-700 dark:selection:text-emerald-200 antialiased">
+      <body className="h-dvh bg-canvas text-ink-primary selection:bg-emerald-500/25 selection:text-emerald-700 dark:selection:text-emerald-200 antialiased overscroll-none overflow-hidden">
         <PwaRegistrar />
-        {children}
+        <StudioProvider>
+          <AppShell>{children}</AppShell>
+        </StudioProvider>
       </body>
     </html>
   );
