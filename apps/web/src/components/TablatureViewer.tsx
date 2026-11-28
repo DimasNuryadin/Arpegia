@@ -32,7 +32,6 @@ import {
   Music2,
   X,
   Gauge,
-  Sparkles,
   Filter,
   Volume2,
 } from "lucide-react";
@@ -50,7 +49,7 @@ interface TablatureViewerProps {
   onExportFormat?: (format: ExportFormat) => Promise<void>;
 }
 
-const STRING_NUMBERS = [1, 2, 3, 4, 5, 6]; // 1 = High E4 (top), 6 = Low E2 (bottom)
+const STRING_NUMBERS = [1, 2, 3, 4, 5, 6];
 const DEFAULT_TOP_DOWN_LABELS = ["E4", "B3", "G3", "D3", "A2", "E2"];
 
 export function TablatureViewer({
@@ -65,12 +64,10 @@ export function TablatureViewer({
   onUpdateTablature,
   onExportFormat,
 }: TablatureViewerProps) {
-  // Interactive Edit & Selection State
   const [editMode, setEditMode] = useState<boolean>(true);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
 
-  // Standalone Web Audio Tab Synth Playback & Polyphonic Voice Filter State
   const [isSynthPlaying, setIsSynthPlaying] = useState<boolean>(false);
   const [synthTime, setSynthTime] = useState<number>(0);
   const [synthSpeed, setSynthSpeed] = useState<number>(1.0);
@@ -81,10 +78,8 @@ export function TablatureViewer({
       : DEFAULT_GUITAR_VOLUME;
   });
 
-  // Real Studio Soundfont / Instrument Tone Selection State
-  const [activeInstrument, setActiveInstrument] = useState<GuitarInstrumentType>(
-    guitarSynth.getInstrument()
-  );
+  const [activeInstrument, setActiveInstrument] =
+    useState<GuitarInstrumentType>(guitarSynth.getInstrument());
   const [isSampleLoaded, setIsSampleLoaded] = useState<boolean>(
     guitarSynth.isSampleLoaded()
   );
@@ -97,32 +92,38 @@ export function TablatureViewer({
     return unsubscribe;
   }, []);
 
-  // ASCII Tab Modal / Drawer State
   const [showAsciiModal, setShowAsciiModal] = useState<boolean>(false);
   const [showInlineAscii, setShowInlineAscii] = useState<boolean>(false);
   const [copiedAscii, setCopiedAscii] = useState<boolean>(false);
 
   const staffScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Effective playhead time: standalone synth time when synth is playing, otherwise main audio player's currentTime
   const effectiveSynthPlaying = isSynthPlaying && !isMainPlayerPlaying;
   const activeTime = effectiveSynthPlaying ? synthTime : currentTime;
 
-  // Stop standalone synth audio engine if main player starts playing
   useEffect(() => {
     if (isMainPlayerPlaying) {
       guitarSynth.stopTabPlayback();
     }
   }, [isMainPlayerPlaying]);
 
-  // Clean up standalone synth on unmount
   useEffect(() => {
     return () => {
       guitarSynth.stopTabPlayback();
     };
   }, []);
 
-  // Resolve currently selected TabNote and its measure number from tablature.measures
+  useEffect(() => {
+    if (!showAsciiModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowAsciiModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showAsciiModal]);
+
   let selectedNoteInfo: { note: TabNote; measureNumber: number } | null = null;
   if (selectedNoteId) {
     for (const measure of tablature.measures) {
@@ -137,7 +138,6 @@ export function TablatureViewer({
     }
   }
 
-  // Resolve top-to-bottom string labels (1 = E4 down to 6 = E2)
   const tuningList =
     tablature.tuning && tablature.tuning.length === 6
       ? tablature.tuning
@@ -151,7 +151,6 @@ export function TablatureViewer({
     0
   );
 
-  // Standalone Tab Synth Play / Stop toggle
   const handleToggleTabSynth = () => {
     if (effectiveSynthPlaying) {
       guitarSynth.stopTabPlayback();
@@ -167,9 +166,7 @@ export function TablatureViewer({
       tuning: tablature.tuning,
       capo: tablature.capo,
       voiceFilter,
-      onTimeUpdate: (t) => {
-        setSynthTime(t);
-      },
+      onTimeUpdate: (t) => setSynthTime(t),
       onComplete: () => {
         setIsSynthPlaying(false);
         setSynthTime(0);
@@ -187,18 +184,13 @@ export function TablatureViewer({
     guitarSynth.setVoiceFilter(nextFilter);
   };
 
-  // Click handler for any TabNote on the 6-string staff
   const handleNoteClick = (note: TabNote, e: React.MouseEvent) => {
     e.stopPropagation();
-    // Always audition the note via Web Audio API synth
     guitarSynth.playTabNote(note, tablature.tuning, tablature.capo);
     setSelectedNoteId(note.id);
-    if (!editMode) {
-      setEditMode(true);
-    }
+    if (!editMode) setEditMode(true);
   };
 
-  // Save edited note via PUT /api/v1/analyze/{job_id}/tablature
   const handleSaveNoteEdit = async (
     edit: TabNoteEdit,
     meta?: { capo?: number; difficulty?: TabDifficulty }
@@ -216,14 +208,12 @@ export function TablatureViewer({
     }
   };
 
-  // Copy ASCII Tab to clipboard
   const handleCopyAscii = async () => {
     try {
       await navigator.clipboard.writeText(tablature.ascii_tab);
       setCopiedAscii(true);
       setTimeout(() => setCopiedAscii(false), 2000);
     } catch {
-      // Fallback textarea copy
       const el = document.createElement("textarea");
       el.value = tablature.ascii_tab;
       document.body.appendChild(el);
@@ -235,13 +225,12 @@ export function TablatureViewer({
     }
   };
 
-  // Download ASCII Tab as .txt file
   const handleDownloadAsciiTxt = () => {
     const cleanBase = (filename || "arpegia_song")
       .replace(/\.[^/.]+$/, "")
       .replace(/[^a-zA-Z0-9_-]/g, "_");
     const header = [
-      `# Arpegia AI Guitar Tablature Export`,
+      `# Arpegia Guitar Tablature Export`,
       `# Track: ${filename}`,
       `# Tuning (6->1): ${(tablature.tuning || DEFAULT_GUITAR_TUNING).join(" ")}`,
       `# Capo: ${tablature.capo} | Difficulty: ${tablature.difficulty}`,
@@ -265,13 +254,13 @@ export function TablatureViewer({
   const getTechniqueBadgeStyle = (technique: string) => {
     switch (technique) {
       case "hammer-on":
-        return "bg-emerald-500 text-slate-950 border-emerald-300";
+        return "bg-emerald-600 text-white border-emerald-500";
       case "pull-off":
-        return "bg-sky-400 text-slate-950 border-sky-200";
+        return "bg-sky-600 text-white border-sky-500";
       case "slide":
-        return "bg-purple-400 text-slate-950 border-purple-200";
+        return "bg-amber-600 text-white border-amber-500";
       case "bend":
-        return "bg-rose-400 text-slate-950 border-rose-200";
+        return "bg-rose-600 text-white border-rose-500";
       default:
         return "";
     }
@@ -284,180 +273,165 @@ export function TablatureViewer({
     isMutedByFilter: boolean
   ) => {
     if (isNoteActive) {
-      return "bg-amber-400 text-slate-950 border-white scale-125 shadow-[0_0_16px_rgba(251,191,36,0.9)]";
+      return "bg-emerald-600 text-white border-emerald-400 scale-110 shadow-sm";
     }
     if (isNoteSelected) {
-      return "bg-indigo-500 text-white border-amber-300 scale-110 shadow-lg shadow-indigo-500/40";
+      return "bg-ink-primary text-canvas border-ink-primary scale-105 shadow-xs";
     }
     const dimClass = isMutedByFilter ? "opacity-30" : "";
     switch (voice) {
       case "bass":
-        return `bg-amber-950/90 hover:bg-amber-900/90 text-amber-300 border-amber-500/60 hover:border-amber-300 ${dimClass}`;
+        return `bg-amber-500/14 hover:bg-amber-500/22 text-amber-800 dark:text-amber-300 border-amber-600/35 dark:border-amber-500/45 ${dimClass}`;
       case "melody":
-        return `bg-sky-950/90 hover:bg-sky-900/90 text-sky-300 border-sky-500/60 hover:border-sky-300 ${dimClass}`;
+        return `bg-sky-500/14 hover:bg-sky-500/22 text-sky-800 dark:text-sky-300 border-sky-600/35 dark:border-sky-500/45 ${dimClass}`;
       case "harmony":
-        return `bg-emerald-950/90 hover:bg-emerald-900/90 text-emerald-300 border-emerald-500/60 hover:border-emerald-300 ${dimClass}`;
+        return `bg-emerald-500/14 hover:bg-emerald-500/22 text-emerald-800 dark:text-emerald-300 border-emerald-600/35 dark:border-emerald-500/45 ${dimClass}`;
       case "percussive":
-        return `bg-rose-950/90 hover:bg-rose-900/90 text-rose-300 border-rose-500/60 hover:border-rose-300 ${dimClass}`;
+        return `bg-rose-500/14 hover:bg-rose-500/22 text-rose-800 dark:text-rose-300 border-rose-600/35 dark:border-rose-500/45 ${dimClass}`;
     }
   };
 
   const getVoiceRoleShortTag = (voice: VoiceRole) => {
     switch (voice) {
       case "bass":
-        return { tag: "B", color: "text-amber-300 border-amber-500/40 bg-amber-500/15" };
+        return {
+          tag: "B",
+          color:
+            "text-amber-800 dark:text-amber-300 border-amber-600/30 dark:border-amber-500/40 bg-surface",
+        };
       case "melody":
-        return { tag: "M", color: "text-sky-300 border-sky-500/40 bg-sky-500/15" };
+        return {
+          tag: "M",
+          color:
+            "text-sky-800 dark:text-sky-300 border-sky-600/30 dark:border-sky-500/40 bg-surface",
+        };
       case "harmony":
-        return { tag: "H", color: "text-emerald-300 border-emerald-500/40 bg-emerald-500/15" };
+        return {
+          tag: "H",
+          color:
+            "text-emerald-800 dark:text-emerald-300 border-emerald-600/30 dark:border-emerald-500/40 bg-surface",
+        };
       case "percussive":
-        return { tag: "P", color: "text-rose-300 border-rose-500/40 bg-rose-500/15" };
+        return {
+          tag: "P",
+          color:
+            "text-rose-800 dark:text-rose-300 border-rose-600/30 dark:border-rose-500/40 bg-surface",
+        };
     }
   };
 
   return (
-    <div className="w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-5 backdrop-blur-md shadow-2xl space-y-5">
+    <div className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-4">
       {/* Header & Studio Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Music2 className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200 font-mono">
-              Interactive 6-String Guitar Tablature &amp; Editor
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 pb-4 border-b border-border-subtle">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Music2
+              className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0"
+              aria-hidden="true"
+            />
+            <h2 className="text-sm font-semibold tracking-tight text-ink-primary">
+              Interactive 6-String Tablature
             </h2>
-            <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            <span className="px-2 py-0.5 text-[11px] font-mono rounded-md bg-elevated text-ink-secondary border border-border-subtle">
               {tablature.difficulty}
             </span>
-            <span className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-              Tuning: {(tablature.tuning || DEFAULT_GUITAR_TUNING).join(" ")}
-            </span>
-            <span className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-              Capo: {tablature.capo || 0}
+            <span className="px-2 py-0.5 text-[11px] font-mono rounded-md bg-inset text-ink-secondary border border-border-subtle">
+              Capo {tablature.capo || 0}
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            {tablature.measures.length} measures • {totalNotesCount} transcribed
-            notes • Click any note on the 6-string staff to audition &amp; edit
-            fret, string, or articulation
+          <p className="text-xs text-ink-secondary mt-1">
+            {tablature.measures.length} measures · {totalNotesCount} notes ·
+            Click any note on the staff to audition or edit
           </p>
         </div>
 
-        {/* Right Controls: Standalone Tab Synth Playback + Tempo + Edit Mode + ASCII Modal */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Web Audio Tab Synth Standalone Player */}
-          <div className="flex items-center gap-1.5 bg-slate-950/90 border border-slate-800 rounded-xl p-1">
+        {/* Right Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 bg-inset border border-border-subtle rounded-lg p-1">
             <button
               type="button"
               onClick={handleToggleTabSynth}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] ${
                 effectiveSynthPlaying
-                  ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30"
-                  : "bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20"
+                  ? "bg-rose-600 hover:bg-rose-500 text-white"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white"
               }`}
             >
               {effectiveSynthPlaying ? (
                 <>
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Stop Tab Synth</span>
+                  <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                  <span>Stop Synth</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Play Tab Synth</span>
+                  <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                  <span>Play Tab</span>
                 </>
               )}
             </button>
 
-            {/* Tempo Speed Selector (0.5x, 0.75x, 1.0x) */}
-            <div className="flex items-center gap-1 px-2 text-xs font-mono text-slate-400 border-r border-slate-800">
-              <Gauge className="w-3.5 h-3.5 text-amber-400" />
+            <div className="flex items-center gap-1 px-2 text-xs font-mono text-ink-muted border-r border-border-subtle">
+              <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
               <select
-                aria-label="Tab Synth Tempo Speed"
+                aria-label="Tab synth tempo speed"
                 value={synthSpeed}
                 onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
-                className="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer"
+                className="bg-transparent text-ink-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer py-1"
               >
-                <option value="0.5" className="bg-slate-900">
-                  0.5x Slow
-                </option>
-                <option value="0.75" className="bg-slate-900">
-                  0.75x Practice
-                </option>
-                <option value="1" className="bg-slate-900">
-                  1.0x Normal
-                </option>
-                <option value="1.25" className="bg-slate-900">
-                  1.25x Fast
-                </option>
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1">1.0x</option>
+                <option value="1.25">1.25x</option>
               </select>
             </div>
 
-            {/* Polyphonic Voice Filter / Practice Mute Selector */}
-            <div className="flex items-center gap-1 px-2 text-xs font-mono text-slate-400 border-r border-slate-800">
-              <Filter className="w-3.5 h-3.5 text-sky-400" />
+            <div className="flex items-center gap-1 px-2 text-xs font-mono text-ink-muted border-r border-border-subtle">
+              <Filter className="w-3.5 h-3.5" aria-hidden="true" />
               <select
-                aria-label="Tab Synth Voice Filter"
+                aria-label="Tab synth voice filter"
                 value={voiceFilter}
                 onChange={(e) =>
                   handleVoiceFilterChange(e.target.value as VoiceFilterMode)
                 }
-                className="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer"
+                className="bg-transparent text-ink-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer py-1"
               >
-                <option value="all" className="bg-slate-900">
-                  All Voices
-                </option>
-                <option value="bass" className="bg-slate-900">
-                  Bass Only (Thumb)
-                </option>
-                <option value="melody" className="bg-slate-900">
-                  Melody Only (Lead)
-                </option>
-                <option value="harmony" className="bg-slate-900">
-                  Harmony Only (Inner)
-                </option>
-                <option value="percussive" className="bg-slate-900">
-                  Percussive Only
-                </option>
+                <option value="all">All Voices</option>
+                <option value="bass">Bass Only</option>
+                <option value="melody">Melody Only</option>
+                <option value="harmony">Harmony Only</option>
+                <option value="percussive">Percussive Only</option>
               </select>
             </div>
 
-            {/* Guitar Tone Soundfont / Instrument Selector */}
-            <div className="flex items-center gap-1.5 px-2 text-xs font-mono text-slate-400">
+            <div className="flex items-center gap-1.5 px-2 text-xs font-mono text-ink-muted">
               <select
-                aria-label="Guitar Tone Instrument"
+                aria-label="Guitar tone instrument"
                 value={activeInstrument}
                 onChange={(e) => {
                   const next = e.target.value as GuitarInstrumentType;
                   setActiveInstrument(next);
                   guitarSynth.setInstrument(next);
                 }}
-                className="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer max-w-[135px] truncate"
+                className="bg-transparent text-ink-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer max-w-[130px] truncate py-1"
               >
                 {GUITAR_INSTRUMENTS.map((inst) => (
-                  <option
-                    key={inst.id}
-                    value={inst.id}
-                    className="bg-slate-900 text-slate-200"
-                  >
-                    {inst.icon} {inst.name}
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
                   </option>
                 ))}
               </select>
-              {/* Sampled Soundfont Ready Indicator */}
               <span
                 title={
                   isSampleLoaded
-                    ? "Studio Soundfont Multi-Samples Loaded (High-Fidelity Audio)"
-                    : "Using Physical Modeling String Synthesis"
+                    ? "Multi-sample soundfont active"
+                    : "Physical modeling synthesis active"
                 }
-                className="relative flex h-2 w-2 flex-shrink-0 cursor-help"
+                className="relative flex h-2 w-2 flex-shrink-0"
               >
-                {isSampleLoaded && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                )}
                 <span
                   className={`relative inline-flex rounded-full h-2 w-2 ${
-                    isSampleLoaded ? "bg-emerald-500" : "bg-amber-400"
+                    isSampleLoaded ? "bg-emerald-500" : "bg-amber-500"
                   }`}
                 />
               </span>
@@ -486,36 +460,34 @@ export function TablatureViewer({
             </div>
           </div>
 
-          {/* Interactive Edit Mode Toggle */}
           <button
             type="button"
             onClick={() => setEditMode(!editMode)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
               editMode
-                ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                : "bg-slate-800/80 text-slate-400 border-slate-700 hover:text-white"
+                ? "bg-elevated text-ink-primary border-border-strong font-semibold"
+                : "bg-inset text-ink-muted border-border-subtle hover:text-ink-primary"
             }`}
           >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>{editMode ? "Edit Mode: ON" : "Edit Mode: OFF"}</span>
+            <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{editMode ? "Edit: On" : "Edit: Off"}</span>
           </button>
 
-          {/* ASCII Tab Preview & Export Drawer/Modal Button */}
           <button
             type="button"
             onClick={() => setShowAsciiModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/25 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated hover:bg-inset text-ink-primary border border-border-subtle transition-colors cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5" />
-            <span>ASCII Tab / Export .txt</span>
+            <FileText className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+            <span>ASCII Tab</span>
           </button>
         </div>
       </div>
 
-      {/* Polyphonic Voice Legend, Filter Pill Bar & Articulation Status */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[11px] font-mono text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-xl px-3 sm:px-3.5 py-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 touch-pan-x w-full sm:w-auto">
-          <span className="text-slate-300 font-semibold whitespace-nowrap hidden xs:inline">
+      {/* Polyphonic Voice Filter Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-mono text-ink-secondary bg-inset border border-border-subtle rounded-lg px-3 py-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x w-full sm:w-auto">
+          <span className="text-ink-muted whitespace-nowrap hidden sm:inline">
             Voices:
           </span>
           {(
@@ -523,27 +495,40 @@ export function TablatureViewer({
               {
                 mode: "all" as VoiceFilterMode,
                 label: "All",
-                style: "bg-slate-800 text-slate-200 border-slate-700",
+                activeClass: "bg-ink-primary text-canvas border-ink-primary",
+                idleClass: "bg-surface text-ink-secondary border-border-subtle",
               },
               {
                 mode: "bass" as VoiceFilterMode,
                 label: "Bass (S4–6)",
-                style: "bg-amber-500/15 text-amber-300 border-amber-500/40",
+                activeClass:
+                  "bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-600/45",
+                idleClass:
+                  "bg-amber-500/8 text-amber-700 dark:text-amber-400 border-amber-600/20",
               },
               {
                 mode: "melody" as VoiceFilterMode,
                 label: "Melody (S1–3)",
-                style: "bg-sky-500/15 text-sky-300 border-sky-500/40",
+                activeClass:
+                  "bg-sky-500/20 text-sky-800 dark:text-sky-300 border-sky-600/45",
+                idleClass:
+                  "bg-sky-500/8 text-sky-700 dark:text-sky-400 border-sky-600/20",
               },
               {
                 mode: "harmony" as VoiceFilterMode,
                 label: "Harmony",
-                style: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+                activeClass:
+                  "bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-600/45",
+                idleClass:
+                  "bg-emerald-500/8 text-emerald-700 dark:text-emerald-400 border-emerald-600/20",
               },
               {
                 mode: "percussive" as VoiceFilterMode,
                 label: "Percussive",
-                style: "bg-rose-500/15 text-rose-300 border-rose-500/40",
+                activeClass:
+                  "bg-rose-500/20 text-rose-800 dark:text-rose-300 border-rose-600/45",
+                idleClass:
+                  "bg-rose-500/8 text-rose-700 dark:text-rose-400 border-rose-600/20",
               },
             ] as const
           ).map((v) => {
@@ -553,10 +538,8 @@ export function TablatureViewer({
                 key={v.mode}
                 type="button"
                 onClick={() => handleVoiceFilterChange(v.mode)}
-                className={`px-2.5 py-1 rounded-md border whitespace-nowrap transition-all cursor-pointer flex-shrink-0 ${
-                  active
-                    ? `${v.style} ring-1 ring-amber-400 font-bold`
-                    : `${v.style} opacity-75 hover:opacity-100`
+                className={`px-2.5 py-1 rounded-md border whitespace-nowrap transition-colors cursor-pointer flex-shrink-0 text-[11px] ${
+                  active ? `${v.activeClass} font-semibold` : v.idleClass
                 }`}
               >
                 {v.label}
@@ -565,53 +548,38 @@ export function TablatureViewer({
           })}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
-          <span className="hidden md:inline-flex items-center gap-2 text-[10px]">
-            <span>Articulations:</span>
-            <span className="px-1 rounded bg-emerald-500/20 text-emerald-300">
-              h
-            </span>
-            <span className="px-1 rounded bg-sky-500/20 text-sky-300">p</span>
-            <span className="px-1 rounded bg-purple-500/20 text-purple-300">
-              /
-            </span>
-            <span className="px-1 rounded bg-rose-500/20 text-rose-300">b</span>
-          </span>
-          <span className="text-amber-400 font-semibold">
-            Playhead: <strong>{activeTime.toFixed(2)}s</strong>
+        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto text-[11px]">
+          <span className="text-ink-muted tabular-nums">
+            Playhead{" "}
+            <strong className="text-ink-primary">
+              {activeTime.toFixed(2)}s
+            </strong>
           </span>
           <button
             type="button"
             onClick={() => setShowInlineAscii(!showInlineAscii)}
-            className="text-indigo-300 hover:underline cursor-pointer"
+            className="text-emerald-700 dark:text-emerald-400 hover:underline font-medium cursor-pointer"
           >
-            {showInlineAscii ? "Hide ASCII" : "Show ASCII"}
+            {showInlineAscii ? "Hide ASCII" : "Inline ASCII"}
           </button>
         </div>
-      </div>
-
-      {/* Mobile Swipe Guidance Banner */}
-      <div className="sm:hidden text-center">
-        <span className="inline-block text-[10px] font-mono text-amber-400/90 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
-          👈 Swipe tab staff horizontally • Tap note to edit 👉
-        </span>
       </div>
 
       {/* Horizontal Measure-Based 6-String Tablature Staff */}
       <div
         ref={staffScrollRef}
-        className="w-full overflow-x-auto rounded-xl border border-slate-800 bg-[#07090e] p-3 sm:p-4 select-none touch-pan-x"
+        className="w-full overflow-x-auto rounded-lg border border-border-subtle bg-inset p-3 sm:p-4 select-none touch-pan-x"
       >
         <div className="inline-flex min-w-full">
-          {/* Sticky Left Column: 6-String Tuning Labels (E4, B3, G3, D3, A2, E2) */}
-          <div className="sticky left-0 z-30 flex flex-col justify-between bg-[#07090e]/95 backdrop-blur-sm pr-3 border-r-2 border-stone-300/80 pt-7 pb-3">
+          {/* Sticky Left Column: 6-String Tuning Labels */}
+          <div className="sticky left-0 z-30 flex flex-col justify-between bg-inset/95 backdrop-blur-xs pr-3 border-r-2 border-border-strong pt-7 pb-3">
             {STRING_NUMBERS.map((stringNum, idx) => (
               <div
                 key={stringNum}
                 className="h-9 flex items-center justify-end gap-1.5 font-mono text-xs"
               >
-                <span className="text-[10px] text-slate-500">S{stringNum}</span>
-                <span className="font-bold text-amber-400 w-7 text-right">
+                <span className="text-[10px] text-ink-muted">S{stringNum}</span>
+                <span className="font-bold text-ink-primary w-6 text-right">
                   {stringLabelsTopDown[idx]}
                 </span>
               </div>
@@ -642,24 +610,24 @@ export function TablatureViewer({
                 <div
                   key={measure.measure_number}
                   onClick={() => onSeekMainPlayer?.(measure.start_time)}
-                  className={`relative min-w-[270px] sm:min-w-[310px] border-r-2 border-slate-700/80 pt-7 pb-3 px-2 transition-colors ${
+                  className={`relative min-w-[270px] sm:min-w-[310px] border-r border-border-strong pt-7 pb-3 px-2 transition-colors ${
                     isMeasureActive
-                      ? "bg-amber-500/[0.04]"
-                      : "hover:bg-slate-900/30"
+                      ? "bg-emerald-500/[0.06]"
+                      : "hover:bg-elevated/40"
                   }`}
                 >
                   {/* Measure Header Bar */}
                   <div className="absolute top-1 left-2 right-2 flex items-center justify-between text-[10px] font-mono">
                     <span
-                      className={`px-1.5 py-0.5 rounded font-bold ${
+                      className={`px-1.5 py-0.5 rounded font-semibold ${
                         isMeasureActive
-                          ? "bg-amber-500 text-slate-950"
-                          : "bg-slate-900 text-slate-400 border border-slate-800"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-surface text-ink-secondary border border-border-subtle"
                       }`}
                     >
-                      BAR {measure.measure_number}
+                      Bar {measure.measure_number}
                     </span>
-                    <span className="text-slate-500">
+                    <span className="text-ink-muted tabular-nums">
                       {measure.start_time.toFixed(1)}s –{" "}
                       {measure.end_time.toFixed(1)}s
                     </span>
@@ -668,16 +636,14 @@ export function TablatureViewer({
                   {/* Synchronized Measure Playhead Line */}
                   {isMeasureActive && (
                     <div
-                      className="absolute top-6 bottom-2 w-0.5 bg-amber-400 z-20 pointer-events-none shadow-[0_0_12px_rgba(251,191,36,0.95)]"
-                      style={{
-                        left: `${8 + measureProgress * 88}%`,
-                      }}
+                      className="absolute top-6 bottom-2 w-0.5 bg-emerald-500 z-20 pointer-events-none"
+                      style={{ left: `${8 + measureProgress * 88}%` }}
                     >
-                      <div className="w-2.5 h-2.5 -ml-1 -mt-1 rounded-full bg-amber-400" />
+                      <div className="w-2 h-2 -ml-[3px] -mt-1 rounded-full bg-emerald-500" />
                     </div>
                   )}
 
-                  {/* 6 Horizontal Guitar String Lines (E4 at top -> E2 at bottom) */}
+                  {/* 6 Horizontal Guitar String Lines */}
                   <div className="relative flex flex-col justify-between">
                     {STRING_NUMBERS.map((stringNum) => {
                       const notesOnString = measure.notes.filter(
@@ -689,22 +655,21 @@ export function TablatureViewer({
                           key={stringNum}
                           className="relative h-9 flex items-center"
                         >
-                          {/* String Wire Line */}
                           <div
-                            className={`w-full ${
-                              stringNum >= 4
-                                ? "h-[2px] bg-stone-500/60"
-                                : "h-[1px] bg-stone-400/50"
-                            }`}
+                            className="w-full"
+                            style={{
+                              height: stringNum >= 4 ? "1.75px" : "1px",
+                              backgroundColor: "var(--fret-wire)",
+                            }}
                           />
 
-                          {/* Notes on this string within the measure */}
                           {notesOnString.map((note) => {
                             const relPos = Math.max(
                               0.08,
                               Math.min(
                                 0.9,
-                                (note.start_time - measure.start_time +
+                                (note.start_time -
+                                  measure.start_time +
                                   note.duration * 0.25) /
                                   measureDuration
                               )
@@ -714,8 +679,7 @@ export function TablatureViewer({
                               activeTime <
                                 note.start_time +
                                   Math.max(0.25, note.duration);
-                            const isNoteSelected =
-                              selectedNoteId === note.id;
+                            const isNoteSelected = selectedNoteId === note.id;
                             const techSym = getTechniqueSymbol(note.technique);
                             const voiceRole = resolveNoteVoice(note);
                             const isMutedByFilter =
@@ -728,9 +692,9 @@ export function TablatureViewer({
                                 key={note.id}
                                 type="button"
                                 onClick={(e) => handleNoteClick(note, e)}
-                                title={`Note ${note.note_name} (MIDI ${note.midi}) • Voice: ${voiceRole} • String ${note.string}, Fret ${note.fret} • Technique: ${note.technique} • Click to edit`}
+                                title={`${note.note_name} (MIDI ${note.midi}) · ${voiceRole} · S${note.string} Fret ${note.fret}`}
                                 style={{ left: `${relPos * 100}%` }}
-                                className={`group absolute -translate-x-1/2 z-20 flex items-center justify-center min-w-[30px] h-7 px-1.5 rounded-lg font-mono text-xs font-extrabold transition-all cursor-pointer border ${getVoiceNoteCardStyle(
+                                className={`group absolute -translate-x-1/2 z-20 flex items-center justify-center min-w-[30px] h-7 px-1.5 rounded-md font-mono text-xs font-bold transition-transform cursor-pointer border ${getVoiceNoteCardStyle(
                                   voiceRole,
                                   isNoteActive,
                                   isNoteSelected,
@@ -739,7 +703,6 @@ export function TablatureViewer({
                               >
                                 <span>{note.fret}</span>
 
-                                {/* Technique Articulation Badge */}
                                 {techSym && (
                                   <span
                                     className={`ml-0.5 px-1 py-0 text-[9px] rounded font-bold border ${getTechniqueBadgeStyle(
@@ -750,19 +713,17 @@ export function TablatureViewer({
                                   </span>
                                 )}
 
-                                {/* Polyphonic Voice Role Micro-Indicator (B / M / H / P) */}
                                 <span
-                                  className={` -top-2 -right-1.5 absolute text-[8px] leading-none px-1 py-0.5 rounded border font-mono font-bold pointer-events-none ${voiceBadge.color}`}
+                                  className={`-top-2 -right-1.5 absolute text-[8px] leading-none px-1 py-0.5 rounded border font-mono font-bold pointer-events-none ${voiceBadge.color}`}
                                 >
                                   {voiceBadge.tag}
                                 </span>
 
-                                {/* Subtle Note Pitch Name Tag below on hover or selection */}
                                 <span
-                                  className={`absolute -bottom-4 left-1/2 -translate-x-1/2 text-[9px] font-mono px-1 rounded pointer-events-none whitespace-nowrap ${
+                                  className={`absolute -bottom-4 left-1/2 -translate-x-1/2 text-[9px] font-mono px-1 rounded pointer-events-none whitespace-nowrap bg-surface border border-border-subtle text-ink-primary ${
                                     isNoteSelected || isNoteActive
-                                      ? "text-emerald-300 bg-slate-950/90 border border-slate-800"
-                                      : "opacity-0 group-hover:opacity-100 text-slate-300 bg-slate-950/90"
+                                      ? "opacity-100"
+                                      : "opacity-0 group-hover:opacity-100"
                                   }`}
                                 >
                                   {note.note_name}
@@ -781,7 +742,7 @@ export function TablatureViewer({
         </div>
       </div>
 
-      {/* Interactive Note Editor Drawer (Appears when a note is clicked or selected) */}
+      {/* Interactive Note Editor Drawer */}
       {editMode && selectedNoteInfo ? (
         <InteractiveTabEditor
           key={`${selectedNoteInfo.note.id}-${selectedNoteInfo.note.string}-${selectedNoteInfo.note.fret}-${selectedNoteInfo.note.technique}-${tablature.capo}-${tablature.difficulty}`}
@@ -795,17 +756,13 @@ export function TablatureViewer({
           onClose={() => setSelectedNoteId(null)}
         />
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-950/50 border border-slate-800/70 text-xs font-mono text-slate-400">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>
-              Interactive Editor Ready: Click any fret badge on the 6-string
-              staff above to edit its{" "}
-              <strong className="text-slate-200">fret (0–24)</strong>,{" "}
-              <strong className="text-slate-200">string (1–6)</strong>, or{" "}
-              <strong className="text-slate-200">technique</strong>.
-            </span>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-inset border border-border-subtle text-xs text-ink-secondary">
+          <span>
+            Click any fret marker on the staff above to edit its{" "}
+            <strong className="text-ink-primary font-medium">fret (0–24)</strong>,{" "}
+            <strong className="text-ink-primary font-medium">string (1–6)</strong>, or{" "}
+            <strong className="text-ink-primary font-medium">technique</strong>.
+          </span>
           {tablature.measures[0]?.notes[0] && (
             <button
               type="button"
@@ -813,15 +770,15 @@ export function TablatureViewer({
                 setEditMode(true);
                 setSelectedNoteId(tablature.measures[0].notes[0].id);
               }}
-              className="text-amber-400 hover:underline font-semibold cursor-pointer"
+              className="text-emerald-700 dark:text-emerald-400 hover:underline font-mono font-semibold cursor-pointer"
             >
-              Edit First Note →
+              Edit First Note
             </button>
           )}
         </div>
       )}
 
-      {/* Phase 3 Multi-Format Export Hub (MIDI, MusicXML, PDF, ASCII) */}
+      {/* Multi-Format Export Hub */}
       {onExportFormat && (
         <ExportHubBar
           jobId={jobId}
@@ -833,35 +790,35 @@ export function TablatureViewer({
 
       {/* Optional Inline ASCII Tab Drawer */}
       {showInlineAscii && (
-        <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3">
+        <div className="rounded-xl bg-inset border border-border-subtle p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-indigo-300">
-              6-Line ASCII Tablature Preview (Live Synced)
+            <span className="text-xs font-semibold text-ink-primary">
+              6-Line ASCII Tablature
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyAscii}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-surface hover:bg-elevated text-ink-primary border border-border-subtle cursor-pointer"
               >
                 {copiedAscii ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5" />
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-                <span>{copiedAscii ? "Copied!" : "Copy ASCII"}</span>
+                <span>{copiedAscii ? "Copied" : "Copy"}</span>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadAsciiTxt}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-ink-primary text-canvas hover:opacity-90 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Download .txt</span>
               </button>
             </div>
           </div>
-          <pre className="overflow-x-auto p-3 rounded-lg bg-[#05070b] border border-slate-800/90 text-xs font-mono text-emerald-300 leading-relaxed">
+          <pre className="overflow-x-auto p-3 rounded-lg bg-surface border border-border-subtle text-xs font-mono text-ink-primary leading-relaxed">
             {tablature.ascii_tab}
           </pre>
         </div>
@@ -870,23 +827,26 @@ export function TablatureViewer({
       {/* ASCII Tab Preview & Download Modal */}
       {showAsciiModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={() => setShowAsciiModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="ASCII Tablature Preview and Export Modal"
+          aria-label="ASCII Tablature Preview and Export"
         >
-          <div className="w-full max-w-3xl rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl rounded-2xl bg-surface border border-border-strong shadow-xl overflow-hidden overscroll-contain"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border-subtle bg-inset">
               <div className="flex items-center gap-2.5">
-                <FileText className="w-4 h-4 text-amber-400" />
+                <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <div>
-                  <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-white">
-                    ASCII Guitar Tablature Preview &amp; Export
+                  <h3 className="text-sm font-semibold text-ink-primary">
+                    ASCII Tablature Export
                   </h3>
-                  <p className="text-[11px] font-mono text-slate-400">
-                    {filename} • Tuning:{" "}
-                    {(tablature.tuning || DEFAULT_GUITAR_TUNING).join(" ")} •
+                  <p className="text-xs font-mono text-ink-muted">
+                    {filename} · Tuning{" "}
+                    {(tablature.tuning || DEFAULT_GUITAR_TUNING).join(" ")} ·
                     Capo {tablature.capo}
                   </p>
                 </div>
@@ -894,46 +854,43 @@ export function TablatureViewer({
               <button
                 type="button"
                 onClick={() => setShowAsciiModal(false)}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg bg-elevated text-ink-secondary hover:text-ink-primary cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-5 space-y-4">
-              <pre className="w-full max-h-80 overflow-auto p-4 rounded-xl bg-[#05070b] border border-slate-800 text-xs sm:text-sm font-mono text-emerald-300 leading-relaxed select-all">
+              <pre className="w-full max-h-80 overflow-auto p-4 rounded-xl bg-inset border border-border-subtle text-xs sm:text-sm font-mono text-ink-primary leading-relaxed select-all">
                 {tablature.ascii_tab}
               </pre>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <span className="text-xs font-mono text-slate-400">
-                  Automatically updates when notes are edited in Interactive
-                  Edit Mode.
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span className="text-xs text-ink-muted">
+                  Updates automatically when notes are edited.
                 </span>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleCopyAscii}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-mono font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-medium bg-elevated hover:bg-inset text-ink-primary border border-border-subtle cursor-pointer"
                   >
                     {copiedAscii ? (
-                      <Check className="w-4 h-4 text-emerald-400" />
+                      <Check className="w-4 h-4 text-emerald-500" aria-hidden="true" />
                     ) : (
-                      <Copy className="w-4 h-4" />
+                      <Copy className="w-4 h-4" aria-hidden="true" />
                     )}
-                    <span>
-                      {copiedAscii ? "Copied to Clipboard!" : "Copy ASCII Tab"}
-                    </span>
+                    <span>{copiedAscii ? "Copied" : "Copy ASCII"}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleDownloadAsciiTxt}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-mono font-bold bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 shadow-lg shadow-amber-500/20 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-lg text-xs font-semibold bg-ink-primary text-canvas hover:opacity-90 cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4" aria-hidden="true" />
                     <span>Download .txt</span>
                   </button>
                 </div>

@@ -9,7 +9,6 @@ import {
   X,
   Sparkles,
   Upload,
-  Cpu,
   Radio,
   FileAudio,
   Sliders,
@@ -17,8 +16,11 @@ import {
   Mic,
   Layers,
   BookOpen,
+  Sun,
+  Moon,
+  FileText,
+  Disc3,
 } from "lucide-react";
-import Link from "next/link";
 
 const ROUTE_META: Record<
   string,
@@ -59,13 +61,30 @@ const ROUTE_META: Record<
     category: "Arrange & Explore",
     icon: BookOpen,
   },
+  "/lyrics-chords": {
+    title: "Lyrics & Guitar Chords",
+    category: "Arrange & Explore",
+    icon: FileText,
+  },
+  "/converter": {
+    title: "Audio Converter & Tag Editor",
+    category: "Arrange & Explore",
+    icon: Disc3,
+  },
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
-  const { statusNotice, setStatusNotice, mockMode, analysisData, setShowUploadZone } =
-    useStudio();
+  const {
+    statusNotice,
+    setStatusNotice,
+    mockMode,
+    analysisData,
+    setShowUploadZone,
+    theme,
+    toggleTheme,
+  } = useStudio();
 
   const currentRouteMeta =
     ROUTE_META[pathname] || {
@@ -76,7 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const RouteIcon = currentRouteMeta.icon;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100 font-sans">
+    <div className="flex h-dvh w-screen overflow-hidden bg-canvas text-ink-primary font-sans">
       {/* 1. Left Sidebar Navigation */}
       <Sidebar
         isMobileOpen={mobileMenuOpen}
@@ -86,29 +105,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* 2. Main Application Body Area */}
       <div id="studio-shell-body" className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         {/* Top Header Bar */}
-        <header className="h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 border-b border-white/[0.08] bg-zinc-950/80 backdrop-blur-md flex-shrink-0 z-30">
+        <header className="h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 border-b border-border-subtle bg-surface/90 backdrop-blur-md pt-safe flex-shrink-0 z-30 transition-colors">
           {/* Left: Mobile hamburger & Breadcrumb Title */}
           <div className="flex items-center gap-3 min-w-0">
             {/* Mobile Hamburger Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="md:hidden flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-zinc-900 text-zinc-300 hover:text-zinc-100 active:scale-95 cursor-pointer"
+              className="md:hidden flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-ink-secondary hover:text-ink-primary active:scale-95 cursor-pointer"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
 
             {/* Breadcrumb / Page Title */}
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="hidden sm:flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 border border-white/[0.08] text-amber-400">
-                <RouteIcon className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="hidden sm:flex h-7 w-7 items-center justify-center rounded-lg bg-elevated border border-border-subtle text-emerald-600 dark:text-emerald-400">
+                <RouteIcon className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider hidden xs:block">
+                <span className="text-[10px] font-mono text-ink-muted uppercase tracking-wider hidden xs:block">
                   {currentRouteMeta.category}
                 </span>
-                <h1 className="text-xs sm:text-sm font-semibold font-mono tracking-tight text-zinc-100 truncate">
+                <h1 className="text-xs sm:text-sm font-semibold tracking-tight text-ink-primary truncate">
                   {currentRouteMeta.title}
                 </h1>
               </div>
@@ -119,10 +138,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2 flex-shrink-0">
             {/* Active Track Pill */}
             {analysisData?.metadata?.filename && (
-              <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/[0.06] bg-zinc-900/60 text-xs font-mono text-zinc-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-zinc-500 text-[11px]">Track:</span>
-                <span className="text-zinc-200 font-medium max-w-[140px] truncate" title={analysisData.metadata.filename}>
+              <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-secondary">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-ink-muted text-[11px]">Track:</span>
+                <span className="text-ink-primary font-medium max-w-[140px] truncate" title={analysisData.metadata.filename}>
                   {analysisData.metadata.filename}
                 </span>
               </div>
@@ -133,9 +152,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setShowUploadZone(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 text-xs font-mono font-medium text-amber-300 active:scale-95 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/25 dark:border-emerald-500/30 bg-emerald-500/12 hover:bg-emerald-500/20 px-2.5 py-1.5 text-xs font-mono font-medium text-emerald-700 dark:text-emerald-300 active:scale-95 transition-colors cursor-pointer"
               >
-                <Upload className="w-3 h-3" />
+                <Upload className="w-3 h-3" aria-hidden="true" />
                 <span className="hidden sm:inline">New Audio</span>
               </button>
             )}
@@ -144,8 +163,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono ${
                 mockMode
-                  ? "bg-amber-500/10 border-amber-500/25 text-amber-300"
-                  : "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+                  ? "bg-amber-500/12 border-amber-600/25 dark:border-amber-500/25 text-amber-700 dark:text-amber-300"
+                  : "bg-emerald-500/12 border-emerald-600/25 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-300"
               }`}
               title={
                 mockMode
@@ -153,25 +172,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "Live FastAPI Backend (localhost:8000)"
               }
             >
-              <Radio className="w-3 h-3 animate-pulse" />
+              <Radio className="w-3 h-3 animate-pulse" aria-hidden="true" />
               <span className="hidden sm:inline">
                 {mockMode ? "Mock Mode" : "FastAPI Live"}
               </span>
             </div>
+
+            {/* Theme Switcher Button (Dark / Light) */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              data-testid="theme-toggle"
+              className="inline-flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 sm:px-2.5 px-2 rounded-lg bg-elevated hover:bg-inset border border-border-subtle hover:border-border-strong text-xs font-medium text-ink-primary transition-colors active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+            >
+              {theme === "dark" ? (
+                <>
+                  <Sun className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-400" aria-hidden="true" />
+                  <span className="hidden sm:inline text-ink-secondary">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-700" aria-hidden="true" />
+                  <span className="hidden sm:inline text-ink-secondary">Dark</span>
+                </>
+              )}
+            </button>
           </div>
         </header>
 
         {/* Global Feedback Banner */}
         {statusNotice && (
-          <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-amber-500/20 bg-amber-500/10 text-xs font-mono text-amber-200 animate-in fade-in duration-150 flex-shrink-0">
+          <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-emerald-600/20 dark:border-emerald-500/25 bg-emerald-500/10 text-xs font-mono text-emerald-800 dark:text-emerald-200 animate-in fade-in duration-150 flex-shrink-0">
             <div className="flex items-center gap-2 truncate">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" aria-hidden="true" />
               <span className="truncate">{statusNotice}</span>
             </div>
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-amber-400/80 hover:text-white cursor-pointer px-1.5 py-0.5 text-xs font-bold leading-none rounded hover:bg-amber-500/20"
+              aria-label="Dismiss notification"
+              className="text-emerald-700 dark:text-emerald-300 hover:text-ink-primary cursor-pointer px-1.5 py-0.5 text-xs font-bold leading-none rounded hover:bg-emerald-500/15"
             >
               ✕
             </button>
@@ -179,7 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         {/* 3. Main Content View Container (Scrollable) */}
-        <main className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 overscroll-contain">
+        <main className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-safe px-safe overscroll-contain">
           <div className="max-w-7xl mx-auto space-y-5">{children}</div>
         </main>
       </div>

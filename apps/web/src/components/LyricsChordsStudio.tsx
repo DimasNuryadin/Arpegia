@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Search,
   Music2,
@@ -103,9 +103,62 @@ export function LyricsChordsStudio() {
     return [resolveDynamicChordDiagram(inspectedChord)];
   }, [inspectedChord]);
 
+  const handleSearch = useCallback(
+    async (queryOverride?: string) => {
+      const q = queryOverride !== undefined ? queryOverride : searchQuery;
+      setIsSearching(true);
+      setSearchError(null);
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/v1/chords-lyrics/search?q=${encodeURIComponent(q)}`
+        );
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        const items: SongSearchItem[] = data.results || [];
+        setSearchResults(items);
+        if (items.length > 0 && !q) {
+          setSelectedSong((prev) => prev ?? items[0]);
+        }
+      } catch (err) {
+        setSearchError(
+          err instanceof Error
+            ? `Gagal mencari lagu: ${err.message}`
+            : "Gagal menghubungi server pencarian lirik."
+        );
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [searchQuery]
+  );
+
   // Load initial curated songs on mount
   useEffect(() => {
-    handleSearch("");
+    let active = true;
+    fetch(`${API_BASE}/api/v1/chords-lyrics/search?q=`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const items: SongSearchItem[] = data.results || [];
+        if (!active) return;
+        setSearchResults(items);
+        if (items.length > 0) {
+          setSelectedSong((prev) => prev ?? items[0]);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setSearchError(
+          err instanceof Error
+            ? `Gagal mencari lagu: ${err.message}`
+            : "Gagal menghubungi server pencarian lirik."
+        );
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Auto-scroll effect
@@ -116,34 +169,6 @@ export function LyricsChordsStudio() {
     }, 60);
     return () => clearInterval(interval);
   }, [isAutoScrolling]);
-
-  const handleSearch = async (queryOverride?: string) => {
-    const q = queryOverride !== undefined ? queryOverride : searchQuery;
-    setIsSearching(true);
-    setSearchError(null);
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/v1/chords-lyrics/search?q=${encodeURIComponent(q)}`
-      );
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      const items: SongSearchItem[] = data.results || [];
-      setSearchResults(items);
-      if (!selectedSong && items.length > 0 && !q) {
-        setSelectedSong(items[0]);
-      }
-    } catch (err) {
-      setSearchError(
-        err instanceof Error
-          ? `Gagal mencari lagu: ${err.message}`
-          : "Gagal menghubungi server pencarian lirik."
-      );
-    } finally {
-      setIsSearching(false);
-    }
-  };
 
   const handleSelectSong = (song: SongSearchItem) => {
     setSelectedSong(song);

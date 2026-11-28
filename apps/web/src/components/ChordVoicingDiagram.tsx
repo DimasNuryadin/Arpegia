@@ -5,7 +5,7 @@ import { ChordDiagram, DEFAULT_GUITAR_TUNING } from "../types";
 import { resolveChordDiagram } from "../lib/mock-data";
 import { guitarSynth } from "../lib/synth";
 import { computeMidiAndNoteName } from "../lib/tab-utils";
-import { Volume2, Grid, Sparkles } from "lucide-react";
+import { Volume2, Grid } from "lucide-react";
 
 interface ChordVoicingDiagramProps {
   selectedChordName: string;
@@ -32,12 +32,10 @@ export function ChordVoicingDiagram({
   capo = 0,
   onSelectChord,
 }: ChordVoicingDiagramProps) {
-  // Resolve the active/selected ChordDiagram
   const currentDiagram = useMemo(() => {
     return resolveChordDiagram(selectedChordName || "G", chordDiagrams);
   }, [selectedChordName, chordDiagrams]);
 
-  // Calculate display base_fret so all fretted notes fit within a 5-fret SVG box
   const displayBaseFret = useMemo(() => {
     const positiveFrets = currentDiagram.frets.filter((f) => f > 0);
     if (positiveFrets.length === 0) return 1;
@@ -50,7 +48,6 @@ export function ChordVoicingDiagram({
     return Math.max(1, minFret);
   }, [currentDiagram]);
 
-  // Compute note names for each of the 6 strings in this voicing
   const stringNotes = useMemo(() => {
     return currentDiagram.frets.map((fret, idx) => {
       if (fret < 0) return "Muted";
@@ -81,7 +78,6 @@ export function ChordVoicingDiagram({
     );
   };
 
-  // SVG coordinate constants
   const svgWidth = 240;
   const svgHeight = 250;
   const gridLeft = 42;
@@ -90,17 +86,17 @@ export function ChordVoicingDiagram({
   const gridBottom = 204;
   const numStrings = 6;
   const numFrets = 5;
-  const stringSpacing = (gridRight - gridLeft) / (numStrings - 1); // 32px
-  const fretSpacing = (gridBottom - gridTop) / numFrets; // 32px
+  const stringSpacing = (gridRight - gridLeft) / (numStrings - 1);
+  const fretSpacing = (gridBottom - gridTop) / numFrets;
 
   return (
-    <div className="w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 backdrop-blur-md shadow-2xl space-y-4">
+    <div className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
         <div className="flex items-center gap-2">
-          <Grid className="w-4 h-4 text-amber-400" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 font-mono">
-            SVG Chord Voicing Diagram
+          <Grid className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <h3 className="text-xs font-semibold text-ink-primary">
+            Chord Voicing Diagram
           </h3>
         </div>
 
@@ -108,24 +104,24 @@ export function ChordVoicingDiagram({
           {activeChordName &&
             activeChordName.toLowerCase() ===
               currentDiagram.chord.toLowerCase() && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                <Sparkles className="w-2.5 h-2.5" /> Synced
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-600/25 dark:border-emerald-500/30">
+                Synced
               </span>
             )}
           <button
+            type="button"
             onClick={handleStrumCurrent}
-            title={`Strum ${currentDiagram.chord} voicing`}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors cursor-pointer"
+            title={`Strum ${currentDiagram.chord}`}
+            className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-lg bg-elevated hover:bg-inset text-ink-primary border border-border-subtle transition-colors cursor-pointer active:scale-[0.98]"
           >
-            <Volume2 className="w-3.5 h-3.5" />
+            <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             <span>Strum {currentDiagram.chord}</span>
           </button>
         </div>
       </div>
 
       {/* Main SVG Chord Box + Voicing Metadata */}
-      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center justify-between gap-4 bg-slate-950/70 border border-slate-800/90 rounded-xl p-3">
-        {/* Interactive SVG Chord Box */}
+      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center justify-between gap-4 bg-inset border border-border-subtle rounded-lg p-3">
         <div className="relative flex-shrink-0">
           <svg
             width={svgWidth}
@@ -135,25 +131,24 @@ export function ChordVoicingDiagram({
             role="img"
             aria-label={`Guitar chord diagram for ${currentDiagram.chord}`}
           >
-            {/* Base Fret Label on the left if > 1 */}
             {displayBaseFret > 1 && (
               <text
                 x={gridLeft - 14}
                 y={gridTop + fretSpacing * 0.65}
                 textAnchor="end"
-                className="fill-amber-400 font-mono text-xs font-bold"
+                className="fill-emerald-700 dark:fill-emerald-400 font-mono text-xs font-bold"
               >
                 {displayBaseFret}fr
               </text>
             )}
 
-            {/* Top Nut (Thick bar if base_fret === 1, thin line otherwise) */}
+            {/* Top Nut */}
             <line
               x1={gridLeft}
               y1={gridTop}
               x2={gridRight}
               y2={gridTop}
-              stroke={displayBaseFret === 1 ? "#f8fafc" : "#475569"}
+              stroke={displayBaseFret === 1 ? "var(--fret-nut)" : "var(--fret-wire)"}
               strokeWidth={displayBaseFret === 1 ? 5 : 2}
               strokeLinecap="round"
             />
@@ -168,25 +163,23 @@ export function ChordVoicingDiagram({
                   y1={y}
                   x2={gridRight}
                   y2={y}
-                  stroke="#334155"
+                  stroke="var(--fret-wire)"
                   strokeWidth={1.5}
                 />
               );
             })}
 
-            {/* Vertical String Lines (Low E on left to High e on right) */}
+            {/* Vertical String Lines */}
             {Array.from({ length: numStrings }).map((_, strIdx) => {
               const x = gridLeft + strIdx * stringSpacing;
-              const strokeW = 2.4 - strIdx * 0.25; // thicker bass strings
+              const strokeW = 2.2 - strIdx * 0.22;
               const fretVal = currentDiagram.frets[strIdx];
               const fingerVal = currentDiagram.fingers?.[strIdx] ?? 0;
 
-              // Relative fret position inside the 5-fret box (1..5)
               const relFret =
                 fretVal > 0 ? fretVal - displayBaseFret + 1 : 0;
               const clampedRelFret = Math.max(1, Math.min(numFrets, relFret));
-              const dotY =
-                gridTop + (clampedRelFret - 0.5) * fretSpacing;
+              const dotY = gridTop + (clampedRelFret - 0.5) * fretSpacing;
 
               return (
                 <g
@@ -196,7 +189,6 @@ export function ChordVoicingDiagram({
                     fretVal >= 0 ? "cursor-pointer group" : "cursor-not-allowed"
                   }
                 >
-                  {/* Invisible wider hit target for clicking individual strings */}
                   <rect
                     x={x - 12}
                     y={gridTop - 28}
@@ -205,24 +197,24 @@ export function ChordVoicingDiagram({
                     fill="transparent"
                   />
 
-                  {/* Vertical string line */}
                   <line
                     x1={x}
                     y1={gridTop}
                     x2={x}
                     y2={gridBottom}
-                    stroke={fretVal < 0 ? "#475569" : "#94a3b8"}
+                    stroke={
+                      fretVal < 0 ? "var(--fret-string-muted)" : "var(--fret-string)"
+                    }
                     strokeWidth={strokeW}
                     strokeDasharray={fretVal < 0 ? "3 3" : undefined}
                   />
 
-                  {/* Top Mute (X) or Open (O) Marker */}
                   {fretVal === -1 && (
                     <text
                       x={x}
                       y={gridTop - 12}
                       textAnchor="middle"
-                      className="fill-rose-400 font-mono text-xs font-bold"
+                      className="fill-rose-600 dark:fill-rose-400 font-mono text-xs font-bold"
                     >
                       ✕
                     </text>
@@ -233,38 +225,38 @@ export function ChordVoicingDiagram({
                       cy={gridTop - 16}
                       r={5.5}
                       fill="none"
-                      stroke="#34d399"
+                      stroke="#10b981"
                       strokeWidth={2}
                     />
                   )}
 
-                  {/* Fretted Note Circle + Finger Number */}
                   {fretVal > 0 && (
                     <g>
                       <circle
                         cx={x}
                         cy={dotY}
                         r={10.5}
-                        className="fill-amber-400 stroke-amber-200 transition-transform duration-150 group-hover:scale-110"
-                        strokeWidth={1.5}
+                        fill="#10b981"
+                        className="transition-opacity group-hover:opacity-85"
                       />
                       <text
                         x={x}
                         y={dotY + 3.8}
                         textAnchor="middle"
-                        className="fill-slate-950 font-mono text-[11px] font-extrabold pointer-events-none"
+                        fill="#ffffff"
+                        className="font-mono text-[11px] font-bold pointer-events-none"
                       >
                         {fingerVal > 0 ? fingerVal : fretVal}
                       </text>
                     </g>
                   )}
 
-                  {/* Bottom String Name & Pitch Label */}
                   <text
                     x={x}
                     y={gridBottom + 18}
                     textAnchor="middle"
-                    className="fill-slate-400 font-mono text-[11px] font-semibold"
+                    fill="var(--ink-secondary)"
+                    className="font-mono text-[11px] font-semibold"
                   >
                     {STRING_LABELS[strIdx]}
                   </text>
@@ -272,9 +264,10 @@ export function ChordVoicingDiagram({
                     x={x}
                     y={gridBottom + 33}
                     textAnchor="middle"
-                    className={`font-mono text-[9px] ${
-                      fretVal < 0 ? "fill-slate-600" : "fill-amber-300/90"
-                    }`}
+                    fill={
+                      fretVal < 0 ? "var(--ink-muted)" : "var(--ink-primary)"
+                    }
+                    className="font-mono text-[9px]"
                   >
                     {fretVal < 0 ? "—" : stringNotes[strIdx]}
                   </text>
@@ -284,36 +277,32 @@ export function ChordVoicingDiagram({
           </svg>
         </div>
 
-        {/* Right Side: Voicing Breakdown Details */}
-        <div className="flex-1 w-full space-y-2.5 text-xs font-mono">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <span className="text-slate-400">Chord Symbol</span>
-            <span className="text-lg font-bold text-amber-400">
+        {/* Voicing Breakdown */}
+        <div className="flex-1 w-full space-y-2 text-xs font-mono">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+            <span className="text-ink-muted">Chord</span>
+            <span className="text-lg font-bold text-ink-primary">
               {currentDiagram.chord}
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">Base Fret</span>
-            <span className="text-slate-200 font-semibold">
+            <span className="text-ink-muted">Position</span>
+            <span className="text-ink-primary font-semibold">
               Fret {displayBaseFret}
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">Frets (6→1)</span>
-            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-amber-300">
-              [
-              {currentDiagram.frets
-                .map((f) => (f < 0 ? "X" : f))
-                .join(", ")}
-              ]
+            <span className="text-ink-muted">Frets</span>
+            <span className="px-2 py-0.5 rounded bg-surface border border-border-subtle text-ink-primary">
+              [{currentDiagram.frets.map((f) => (f < 0 ? "X" : f)).join(", ")}]
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">Fingers (6→1)</span>
-            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-indigo-300">
+            <span className="text-ink-muted">Fingers</span>
+            <span className="px-2 py-0.5 rounded bg-surface border border-border-subtle text-ink-secondary">
               [
               {(currentDiagram.fingers || [0, 0, 0, 0, 0, 0])
                 .map((f) => (f === 0 ? "-" : f))
@@ -322,7 +311,6 @@ export function ChordVoicingDiagram({
             </span>
           </div>
 
-          {/* Active Finger Legend */}
           <div className="pt-1 flex flex-wrap gap-1.5">
             {Array.from(
               new Set(
@@ -333,16 +321,15 @@ export function ChordVoicingDiagram({
               .map((fingerNum) => (
                 <span
                   key={fingerNum}
-                  className="text-[10px] px-2 py-0.5 rounded-md bg-slate-900 text-slate-300 border border-slate-800"
+                  className="text-[10px] px-2 py-0.5 rounded-md bg-surface text-ink-secondary border border-border-subtle"
                 >
                   {FINGER_NAMES[fingerNum]}
                 </span>
               ))}
           </div>
 
-          <p className="text-[10px] text-slate-500 pt-1">
-            Tip: Click any vertical string on the SVG box to pluck that single
-            string.
+          <p className="text-[10px] text-ink-muted pt-1">
+            Tap any vertical string on the diagram to audition it individually.
           </p>
         </div>
       </div>
@@ -350,9 +337,9 @@ export function ChordVoicingDiagram({
       {/* Song Chord Diagrams Quick Selector Strip */}
       {chordDiagrams && chordDiagrams.length > 0 && (
         <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>Detected Song Voicings ({chordDiagrams.length})</span>
-            <span>Click to inspect & strum</span>
+          <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted">
+            <span>Song Voicings ({chordDiagrams.length})</span>
+            <span>Click to inspect</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {chordDiagrams.map((diag, idx) => {
@@ -366,23 +353,24 @@ export function ChordVoicingDiagram({
               return (
                 <button
                   key={`${diag.chord}-${idx}`}
+                  type="button"
                   onClick={() => {
                     onSelectChord?.(diag.chord);
                     guitarSynth.playChordDiagram(diag, tuning, capo, 1.6);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all border cursor-pointer flex items-center gap-1.5 ${
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-colors border cursor-pointer flex items-center gap-1.5 active:scale-[0.98] ${
                     isSelected
-                      ? "bg-amber-500 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20"
+                      ? "bg-ink-primary text-canvas border-ink-primary"
                       : isTimelineActive
-                      ? "bg-amber-500/20 text-amber-300 border-amber-400/60"
-                      : "bg-slate-950/70 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white"
+                      ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-600/35 dark:border-emerald-500/40"
+                      : "bg-inset text-ink-secondary border-border-subtle hover:border-border-strong hover:text-ink-primary"
                   }`}
                 >
                   <span>{diag.chord}</span>
                   {isTimelineActive && (
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        isSelected ? "bg-slate-950" : "bg-amber-400 animate-ping"
+                        isSelected ? "bg-emerald-400" : "bg-emerald-500"
                       }`}
                     />
                   )}

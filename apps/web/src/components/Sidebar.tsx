@@ -153,34 +153,34 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-white/[0.08] bg-[#0c0e12] text-zinc-300 transition-all duration-200 ease-out md:static ${
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-border-subtle bg-surface text-ink-secondary transition-all duration-200 ease-out md:static ${
           isMobileOpen ? "translate-x-0 w-64 shadow-2xl" : "-translate-x-full md:translate-x-0"
         } ${isCollapsed ? "md:w-18" : "md:w-64"}`}
       >
         {/* Top Brand Header */}
-        <div className="h-16 flex items-center justify-between px-3.5 border-b border-white/[0.08]">
+        <div className="h-14 sm:h-16 flex items-center justify-between px-3.5 border-b border-border-subtle">
           <Link
             href="/transcribe"
             onClick={onCloseMobile}
             className="flex items-center gap-2.5 overflow-hidden group cursor-pointer"
           >
-            <div className="relative flex items-center justify-center w-9 h-9 rounded-xl bg-zinc-900 border border-white/[0.12] shadow-sm flex-shrink-0 transition-transform group-hover:scale-105 active:scale-95">
-              <Music2 className="w-4 h-4 text-amber-400" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0c0e12] animate-pulse" />
+            <div className="relative flex items-center justify-center w-8 h-8 rounded-lg bg-elevated border border-border-strong flex-shrink-0 transition-transform group-hover:scale-105 active:scale-95">
+              <Music2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-surface" />
             </div>
 
             {!isCollapsed && (
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base font-bold tracking-tight text-zinc-100 font-mono">
-                    ARPEGIA
+                  <span translate="no" className="text-[15px] font-semibold tracking-tight text-ink-primary">
+                    Arpegia
                   </span>
-                  <span className="px-1.5 py-0.2 text-[9px] font-mono font-medium uppercase tracking-wider rounded bg-zinc-800 text-zinc-400 border border-white/[0.08]">
+                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-medium uppercase tracking-wider rounded bg-elevated text-ink-secondary border border-border-subtle">
                     Studio
                   </span>
                 </div>
-                <span className="text-[10px] text-zinc-500 font-mono truncate">
-                  AI Guitar Platform
+                <span className="text-[10px] text-ink-muted font-mono truncate">
+                  Precision Guitar Studio
                 </span>
               </div>
             )}
@@ -190,7 +190,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
           <button
             type="button"
             onClick={() => setIsCollapsed((prev) => !prev)}
-            className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.06] bg-zinc-900/60 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition active:scale-90 cursor-pointer"
+            className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-ink-secondary hover:text-ink-primary transition active:scale-90 cursor-pointer"
             title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
@@ -204,17 +204,17 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
 
         {/* Active Song Banner (if song loaded and not collapsed) */}
         {!isCollapsed && analysisData?.metadata?.filename && (
-          <div className="mx-3 mt-3 p-2.5 rounded-xl border border-white/[0.06] bg-zinc-900/40 font-mono">
-            <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1">
+          <div className="mx-3 mt-3 p-2.5 rounded-xl border border-border-subtle bg-inset font-mono">
+            <div className="flex items-center justify-between text-[10px] text-ink-muted mb-1">
               <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 ACTIVE TRACK
               </span>
-              <span className="text-amber-400/90 font-medium">
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                 {analysisData.metadata.bpm || 120} BPM
               </span>
             </div>
-            <div className="text-xs font-semibold text-zinc-200 truncate" title={analysisData.metadata.filename}>
+            <div className="text-xs font-semibold text-ink-primary truncate" title={analysisData.metadata.filename}>
               {analysisData.metadata.filename}
             </div>
           </div>
@@ -225,7 +225,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
           {NAVIGATION_SECTIONS.map((section) => (
             <div key={section.title} className="space-y-1">
               {!isCollapsed && (
-                <div className="px-2 text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="px-2 text-[10px] font-mono font-semibold uppercase tracking-wider text-ink-muted">
                   {section.title}
                 </div>
               )}
@@ -240,23 +240,22 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                       key={item.id}
                       href={item.href}
                       onClick={onCloseMobile}
-                      className={`group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                      className={`group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer ${
                         active
-                          ? "bg-zinc-800/90 text-zinc-100 shadow-sm border border-white/[0.08]"
-                          : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60"
+                          ? "bg-elevated text-ink-primary font-semibold border border-border-strong"
+                          : "text-ink-secondary hover:text-ink-primary hover:bg-inset border border-transparent"
                       }`}
                       title={isCollapsed ? `${item.name}: ${item.description}` : undefined}
                     >
-                      {/* Active indicator bar */}
                       {active && (
-                        <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
+                        <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-emerald-500" />
                       )}
 
                       <Icon
                         className={`w-4 h-4 flex-shrink-0 transition-colors ${
                           active
-                            ? "text-amber-400"
-                            : "text-zinc-400 group-hover:text-zinc-200"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-ink-muted group-hover:text-ink-primary"
                         }`}
                       />
 
@@ -264,11 +263,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                         <div className="flex-1 min-w-0 flex items-center justify-between gap-1.5">
                           <span className="truncate">{item.name}</span>
                           {item.badge && (
-                            <span
-                              className={`rounded border px-1.5 py-0.2 text-[9px] font-mono uppercase font-semibold flex-shrink-0 ${
-                                item.badgeColor || "bg-zinc-800 text-zinc-400 border-white/[0.08]"
-                              }`}
-                            >
+                            <span className="rounded border px-1.5 py-px text-[9px] font-mono uppercase font-semibold flex-shrink-0 bg-inset text-ink-muted border-border-subtle">
                               {item.badge}
                             </span>
                           )}
@@ -283,21 +278,21 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
         </div>
 
         {/* Bottom Engine Configuration & System Footer */}
-        <div className="p-3 border-t border-white/[0.08] bg-zinc-950/60 space-y-2">
+        <div className="p-3 border-t border-border-subtle bg-inset/70 space-y-2 pb-safe">
           {/* Mock vs Live FastAPI Toggle */}
           {!isCollapsed ? (
-            <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-white/[0.06] text-xs font-mono">
+            <div className="flex items-center justify-between p-2 rounded-lg bg-surface border border-border-subtle text-xs font-mono">
               <div className="flex items-center gap-2">
                 <Cpu
                   className={`w-3.5 h-3.5 ${
-                    mockMode ? "text-amber-400" : "text-emerald-400"
+                    mockMode ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
                   }`}
                 />
                 <div className="flex flex-col">
-                  <span className="text-[11px] font-semibold text-zinc-200">
+                  <span className="text-[11px] font-semibold text-ink-primary">
                     {mockMode ? "Mock Engine" : "FastAPI Live"}
                   </span>
-                  <span className="text-[9px] text-zinc-500">
+                  <span className="text-[9px] text-ink-muted">
                     {mockMode ? "Simulation" : "localhost:8000"}
                   </span>
                 </div>
@@ -307,6 +302,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                 type="button"
                 role="switch"
                 aria-checked={mockMode}
+                aria-label="Toggle Mock Engine Mode"
                 onClick={() => setMockMode(!mockMode)}
                 className={`relative inline-flex h-4 w-7 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                   mockMode ? "bg-amber-500" : "bg-emerald-500"
@@ -324,12 +320,12 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
             <button
               type="button"
               onClick={() => setMockMode(!mockMode)}
-              className="w-full flex items-center justify-center p-2 rounded-lg bg-zinc-900/60 hover:bg-zinc-800 border border-white/[0.06] text-zinc-400 hover:text-zinc-200 transition"
+              className="w-full flex items-center justify-center p-2 rounded-lg bg-surface hover:bg-elevated border border-border-subtle text-ink-secondary hover:text-ink-primary transition"
               title={mockMode ? "Engine: Mock Simulation" : "Engine: Live FastAPI"}
             >
               <Cpu
                 className={`w-4 h-4 ${
-                  mockMode ? "text-amber-400" : "text-emerald-400"
+                  mockMode ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
                 }`}
               />
             </button>
@@ -338,11 +334,11 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
           {/* Quick Preset Selector */}
           {!isCollapsed && (
             <div className="flex items-center gap-1.5 pt-1 font-mono text-[11px]">
-              <span className="text-zinc-500 text-[10px]">DEMO:</span>
+              <span className="text-ink-muted text-[10px]">DEMO:</span>
               <button
                 type="button"
                 onClick={() => handleLoadPreset("neo-soul-g")}
-                className="flex-1 px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/[0.06] text-center text-[10px] transition cursor-pointer active:scale-95 truncate"
+                className="flex-1 px-1.5 py-1 rounded bg-surface hover:bg-elevated text-ink-primary border border-border-subtle text-center text-[10px] transition cursor-pointer active:scale-95 truncate"
                 title="Load Neo Soul Demo"
               >
                 Neo Soul (G)
@@ -350,7 +346,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
               <button
                 type="button"
                 onClick={() => handleLoadPreset("acoustic-c")}
-                className="flex-1 px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/[0.06] text-center text-[10px] transition cursor-pointer active:scale-95 truncate"
+                className="flex-1 px-1.5 py-1 rounded bg-surface hover:bg-elevated text-ink-primary border border-border-subtle text-center text-[10px] transition cursor-pointer active:scale-95 truncate"
                 title="Load Acoustic Demo"
               >
                 Acoustic (C)

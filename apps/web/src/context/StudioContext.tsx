@@ -6,7 +6,6 @@ import React, {
   useState,
   useMemo,
   useCallback,
-  useEffect,
   ReactNode,
 } from "react";
 import {
@@ -22,6 +21,7 @@ import {
 import { MOCK_ANALYSIS_RESPONSE, PRESET_TRACKS } from "../lib/mock-data";
 import { applyTablatureUpdate } from "../lib/tab-utils";
 import { api } from "../lib/api";
+import { useTheme, type ThemeMode } from "../lib/theme";
 
 export interface TabScoreSession {
   hasLoadedScore: boolean;
@@ -78,8 +78,9 @@ interface StudioContextType {
   // Engine Configuration & Theme
   mockMode: boolean;
   setMockMode: React.Dispatch<React.SetStateAction<boolean>>;
-  theme: "dark" | "light";
-  setTheme: React.Dispatch<React.SetStateAction<"dark" | "light">>;
+  theme: ThemeMode;
+  setTheme: (next: ThemeMode) => void;
+  toggleTheme: () => void;
 
   // Actions
   handleFileSelected: (file: File) => Promise<void>;
@@ -113,7 +114,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [mockMode, setMockMode] = useState<boolean>(
     process.env.NEXT_PUBLIC_USE_MOCK === "true"
   );
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const { theme, setTheme, toggleTheme } = useTheme();
   const [analysisData, setAnalysisData] =
     useState<AnalysisResponse>(MOCK_ANALYSIS_RESPONSE);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -143,19 +144,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     stage: "idle",
   });
   const [showUploadZone, setShowUploadZone] = useState<boolean>(false);
-
-  // Sync HTML root class for Light / Dark Mode
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const html = document.documentElement;
-    if (theme === "light") {
-      html.classList.remove("dark");
-      html.classList.add("light");
-    } else {
-      html.classList.remove("light");
-      html.classList.add("dark");
-    }
-  }, [theme]);
 
   // Resolve currently active arrangement variation and tablature data
   const activeArrangement = useMemo(() => {
@@ -455,6 +443,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setMockMode,
     theme,
     setTheme,
+    toggleTheme,
     handleFileSelected,
     handleSimulatePipeline,
     handleUpdateTablature,

@@ -68,13 +68,13 @@ export default function TranscribePage() {
               className="animate-in fade-in duration-200"
             >
               <div className="flex items-center justify-between pb-2 font-mono">
-                <span className="text-xs font-medium text-zinc-400">
+                <span className="text-xs font-medium text-ink-secondary">
                   Upload Audio File (.MP3, .WAV, .FLAC)
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowUploadZone(false)}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                  className="text-xs text-ink-muted hover:text-ink-primary cursor-pointer"
                 >
                   Close Upload [✕]
                 </button>
@@ -136,47 +136,47 @@ export default function TranscribePage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
             <Link
               href="/splitter"
-              className="flex items-center justify-between p-3.5 rounded-xl border border-white/[0.08] bg-zinc-900/50 hover:bg-zinc-900/80 hover:border-sky-500/30 transition group cursor-pointer"
+              className="studio-card flex items-center justify-between p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer"
             >
               <div className="space-y-0.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-semibold block">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-sky-600 dark:text-sky-400 font-semibold block">
                   Stem Separation
                 </span>
-                <span className="text-xs font-mono font-medium text-zinc-200 group-hover:text-white block">
+                <span className="text-xs font-mono font-medium text-ink-primary block">
                   Separate Guitar &amp; Vocals
                 </span>
               </div>
-              <Sliders className="w-4 h-4 text-sky-400 group-hover:translate-x-0.5 transition-transform" />
+              <Sliders className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
             </Link>
 
             <Link
               href="/tab-score"
-              className="flex items-center justify-between p-3.5 rounded-xl border border-white/[0.08] bg-zinc-900/50 hover:bg-zinc-900/80 hover:border-emerald-500/30 transition group cursor-pointer"
+              className="studio-card flex items-center justify-between p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer"
             >
               <div className="space-y-0.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-semibold block">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-semibold block">
                   AlphaTab Studio
                 </span>
-                <span className="text-xs font-mono font-medium text-zinc-200 group-hover:text-white block">
+                <span className="text-xs font-mono font-medium text-ink-primary block">
                   View Multi-Bar Sheet Score
                 </span>
               </div>
-              <Music2 className="w-4 h-4 text-emerald-400 group-hover:translate-x-0.5 transition-transform" />
+              <Music2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
             </Link>
 
             <Link
               href="/arrangements"
-              className="flex items-center justify-between p-3.5 rounded-xl border border-white/[0.08] bg-zinc-900/50 hover:bg-zinc-900/80 hover:border-amber-500/30 transition group cursor-pointer"
+              className="studio-card flex items-center justify-between p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer"
             >
               <div className="space-y-0.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 font-semibold block">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold block">
                   Fingerstyle Variations
                 </span>
-                <span className="text-xs font-mono font-medium text-zinc-200 group-hover:text-white block">
+                <span className="text-xs font-mono font-medium text-ink-primary block">
                   Create Solo Arrangements
                 </span>
               </div>
-              <Layers className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform" />
+              <Layers className="w-4 h-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
             </Link>
           </div>
         </>

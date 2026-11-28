@@ -530,14 +530,14 @@ export function GuitarTuner({
   const needleRotation = Math.max(-50, Math.min(50, cents));
 
   return (
-    <div className="w-full space-y-5">
+    <div className="w-full space-y-4">
       {/* Top Controls: Preset Selector, Auto-Detect Toggle, Mic Toggle */}
-      <div className="bg-zinc-900/75 border border-white/[0.08] rounded-xl p-3.5 sm:p-4 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="studio-card rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         {/* Preset Selector with Horizontal Swipe on Mobile */}
-        <div className="flex items-center gap-2 w-full sm:w-auto overflow-hidden">
-          <span className="text-xs font-mono uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 flex-shrink-0">
-            <Sliders className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden xs:inline">Tuning</span>
+        <div className="flex items-center gap-2.5 w-full sm:w-auto min-w-0">
+          <span className="text-xs font-medium text-ink-secondary flex items-center gap-1.5 flex-shrink-0">
+            <Sliders className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+            <span>Tuning</span>
           </span>
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 touch-pan-x w-full">
             {presets.map((preset) => {
@@ -547,10 +547,10 @@ export function GuitarTuner({
                   key={preset.id}
                   type="button"
                   onClick={() => handleSelectPreset(preset)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium whitespace-nowrap transition-all duration-100 cursor-pointer flex-shrink-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-mono font-medium whitespace-nowrap transition-colors duration-100 cursor-pointer flex-shrink-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
                     isSelected
-                      ? "bg-amber-400 text-zinc-950 font-semibold shadow-sm"
-                      : "bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 border border-white/[0.08]"
+                      ? "bg-ink-primary text-canvas font-semibold shadow-xs"
+                      : "bg-elevated text-ink-secondary hover:text-ink-primary border border-border-subtle"
                   }`}
                 >
                   {preset.name.split(" (")[0]}
@@ -561,10 +561,10 @@ export function GuitarTuner({
         </div>
 
         {/* Auto-Detect String Toggle & Mic Button */}
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto">
+        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto flex-shrink-0">
           {/* Auto-Detect Toggle */}
-          <div className="flex items-center gap-2 bg-zinc-950/70 border border-white/[0.08] rounded-lg px-2.5 py-1.5">
-            <span className="text-xs font-mono text-zinc-300">
+          <div className="flex items-center gap-2 bg-inset border border-border-subtle rounded-lg px-2.5 h-9">
+            <span className="text-xs font-mono text-ink-secondary">
               {autoDetectString ? "Auto" : "Locked"}
             </span>
             <button
@@ -582,12 +582,12 @@ export function GuitarTuner({
                 }
                 resetTrackingState();
               }}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
-                autoDetectString ? "bg-emerald-500" : "bg-zinc-700"
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/80 ${
+                autoDetectString ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-700"
               }`}
             >
               <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-150 ease-out ${
+                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform duration-150 ease-out ${
                   autoDetectString ? "translate-x-4" : "translate-x-0"
                 }`}
               />
@@ -598,10 +598,10 @@ export function GuitarTuner({
           <button
             type="button"
             onClick={onToggleMic}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+            className={`inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/80 ${
               isMicActive
-                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/20"
-                : "bg-zinc-100 text-zinc-950 hover:bg-white shadow-sm"
+                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-600/30 dark:border-emerald-500/35 hover:bg-emerald-500/20"
+                : "bg-ink-primary text-canvas hover:opacity-90 shadow-xs"
             }`}
           >
             {isMicActive ? (
@@ -610,13 +610,13 @@ export function GuitarTuner({
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
-                <Mic className="w-3.5 h-3.5 text-emerald-400" />
+                <Mic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <span>Mic Active</span>
               </>
             ) : (
               <>
-                <MicOff className="w-3.5 h-3.5" />
-                <span>Turn On Mic</span>
+                <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Enable Mic</span>
               </>
             )}
           </button>
@@ -624,42 +624,42 @@ export function GuitarTuner({
       </div>
 
       {/* Main Tuner Hero: Precision Cents Gauge */}
-      <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-5 sm:p-6 backdrop-blur-md relative overflow-hidden text-center">
+      <div className="studio-card rounded-2xl p-5 sm:p-6 relative overflow-hidden text-center">
         {/* Subtle Directional Status Hairline */}
         <div
-          className={`absolute inset-x-0 top-0 h-px transition-colors duration-200 ${
+          className={`absolute inset-x-0 top-0 h-0.5 transition-colors duration-200 ${
             isInTune
-              ? "bg-emerald-500/70"
+              ? "bg-emerald-500"
               : isFlat
-              ? "bg-amber-500/60"
+              ? "bg-amber-500"
               : isSharp
-              ? "bg-rose-500/60"
-              : "bg-white/[0.06]"
+              ? "bg-rose-500"
+              : "bg-transparent"
           }`}
         />
 
         {/* Tuning Status Indicator */}
-        <div className="h-8 flex items-center justify-center">
+        <div className="min-h-[32px] flex items-center justify-center">
           {isInTune ? (
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-mono font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>IN TUNE (±3.5c)</span>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/12 border border-emerald-600/30 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>In Tune (±3.5c)</span>
             </div>
           ) : isFlat ? (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-mono font-medium">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>FLAT — TIGHTEN STRING</span>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/12 border border-amber-600/30 dark:border-amber-500/35 text-amber-800 dark:text-amber-300 text-xs font-mono font-medium">
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Flat · Tighten string</span>
             </div>
           ) : isSharp ? (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-mono font-medium">
-              <span>SHARP — LOOSEN STRING</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/12 border border-rose-600/30 dark:border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-mono font-medium">
+              <span>Sharp · Loosen string</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </div>
           ) : (
-            <span className="text-xs font-mono text-zinc-500">
+            <span className="text-xs font-mono text-ink-muted">
               {isMicActive
-                ? "Pluck a guitar string to tune..."
-                : "Microphone paused. Click 'Turn On Mic' or use Demo Simulator above"}
+                ? "Pluck a string to begin tuning…"
+                : "Enable microphone or pluck a test signal above"}
             </span>
           )}
         </div>
@@ -668,14 +668,14 @@ export function GuitarTuner({
         <div className="py-2">
           <div className="flex items-center justify-center gap-3">
             <span
-              className={`text-6xl sm:text-7xl font-black font-mono tabular-nums tracking-tight transition-colors duration-150 ${
+              className={`text-6xl sm:text-7xl font-bold font-mono tabular-nums tracking-tight transition-colors duration-150 ${
                 isInTune
-                  ? "text-emerald-400"
+                  ? "text-emerald-600 dark:text-emerald-400"
                   : isFlat
-                  ? "text-amber-400"
+                  ? "text-amber-600 dark:text-amber-400"
                   : isSharp
-                  ? "text-rose-400"
-                  : "text-zinc-500"
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-ink-primary"
               }`}
             >
               {activeResult
@@ -684,10 +684,10 @@ export function GuitarTuner({
             </span>
           </div>
 
-          <div className="flex items-center justify-center gap-3 text-xs font-mono tabular-nums text-zinc-400 mt-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-ink-secondary mt-1.5">
             <span>
-              Target:{" "}
-              <strong className="text-zinc-100">
+              Target{" "}
+              <strong className="text-ink-primary">
                 {activeResult ? activeResult.target_note : currentTargetString.note}
               </strong>{" "}
               (
@@ -697,13 +697,13 @@ export function GuitarTuner({
               ).toFixed(2)}{" "}
               Hz)
             </span>
-            <span className="text-zinc-700">|</span>
+            <span className="text-border-strong" aria-hidden="true">|</span>
             <span>
-              Detected:{" "}
-              <strong className="text-zinc-100">
+              Detected{" "}
+              <strong className="text-ink-primary">
                 {activeResult
                   ? `${activeResult.detected_frequency_hz.toFixed(2)} Hz`
-                  : "--"}
+                  : "—"}
               </strong>
             </span>
           </div>
@@ -714,12 +714,14 @@ export function GuitarTuner({
           <svg
             viewBox="0 0 320 180"
             className="w-full h-auto overflow-visible select-none"
+            role="img"
+            aria-label={`Tuner gauge at ${cents.toFixed(1)} cents`}
           >
             {/* Background Arc: 180 degree gauge from radius 120 */}
             <path
               d="M 40 150 A 120 120 0 0 1 280 150"
               fill="none"
-              stroke="#18181b"
+              stroke="var(--gauge-track)"
               strokeWidth="14"
               strokeLinecap="round"
             />
@@ -728,9 +730,9 @@ export function GuitarTuner({
             <path
               d="M 40 150 A 120 120 0 0 1 150 31"
               fill="none"
-              stroke="#f59e0b"
+              stroke="#d97706"
               strokeWidth="5"
-              strokeOpacity="0.35"
+              strokeOpacity="0.45"
             />
 
             {/* Center Deadband (±3.5c): Emerald Target */}
@@ -746,9 +748,9 @@ export function GuitarTuner({
             <path
               d="M 170 31 A 120 120 0 0 1 280 150"
               fill="none"
-              stroke="#f43f5e"
+              stroke="#e11d48"
               strokeWidth="5"
-              strokeOpacity="0.35"
+              strokeOpacity="0.45"
             />
 
             {/* Calibration Tick Marks */}
@@ -773,11 +775,11 @@ export function GuitarTuner({
                     isCenter
                       ? "#10b981"
                       : tick < 0
-                      ? "#f59e0b"
-                      : "#f43f5e"
+                      ? "#d97706"
+                      : "#e11d48"
                   }
                   strokeWidth={isCenter ? 3.5 : 1.75}
-                  strokeOpacity={isCenter ? 1.0 : 0.6}
+                  strokeOpacity={isCenter ? 1.0 : 0.7}
                 />
               );
             })}
@@ -796,10 +798,10 @@ export function GuitarTuner({
                   isInTune
                     ? "#10b981"
                     : isFlat
-                    ? "#f59e0b"
+                    ? "#d97706"
                     : isSharp
-                    ? "#f43f5e"
-                    : "#52525b"
+                    ? "#e11d48"
+                    : "var(--ink-muted)"
                 }
                 strokeWidth={isInTune ? "4" : "3"}
                 strokeLinecap="round"
@@ -812,28 +814,29 @@ export function GuitarTuner({
                   isInTune
                     ? "#10b981"
                     : isFlat
-                    ? "#f59e0b"
+                    ? "#d97706"
                     : isSharp
-                    ? "#f43f5e"
-                    : "#52525b"
+                    ? "#e11d48"
+                    : "var(--ink-muted)"
                 }
               />
               <circle
                 cx="160"
                 cy="150"
                 r="9"
-                fill="#09090b"
-                stroke="#3f3f46"
+                fill="var(--gauge-hub-fill)"
+                stroke="var(--gauge-hub-stroke)"
                 strokeWidth="2.5"
               />
             </g>
 
             {/* Scale Labels */}
             <text
-              x="32"
+              x="34"
               y="172"
-              fill="#f59e0b"
+              className="fill-amber-700 dark:fill-amber-400"
               fontSize="11"
+              fontWeight="600"
               fontFamily="monospace"
               textAnchor="middle"
             >
@@ -842,19 +845,20 @@ export function GuitarTuner({
             <text
               x="160"
               y="172"
-              fill="#10b981"
+              className="fill-emerald-700 dark:fill-emerald-400"
               fontSize="11"
-              fontWeight="bold"
+              fontWeight="700"
               fontFamily="monospace"
               textAnchor="middle"
             >
-              0c (IN TUNE)
+              0c (In Tune)
             </text>
             <text
-              x="288"
+              x="286"
               y="172"
-              fill="#f43f5e"
+              className="fill-rose-700 dark:fill-rose-400"
               fontSize="11"
+              fontWeight="600"
               fontFamily="monospace"
               textAnchor="middle"
             >
@@ -864,29 +868,29 @@ export function GuitarTuner({
         </div>
 
         {/* Precision Numeric Cents Readout */}
-        <div className="flex items-center justify-center gap-2 mt-1.5">
+        <div className="flex items-center justify-center gap-2 mt-1">
           <span
             className={`text-2xl font-bold font-mono tabular-nums tracking-tight ${
               isInTune
-                ? "text-emerald-400"
+                ? "text-emerald-600 dark:text-emerald-400"
                 : isFlat
-                ? "text-amber-400"
+                ? "text-amber-600 dark:text-amber-400"
                 : isSharp
-                ? "text-rose-400"
-                : "text-zinc-500"
+                ? "text-rose-600 dark:text-rose-400"
+                : "text-ink-muted"
             }`}
           >
             {activeResult
               ? `${cents > 0 ? "+" : ""}${cents.toFixed(1)} cents`
-              : "--"}
+              : "0.0 cents"}
           </span>
         </div>
 
         {/* Pitch Clarity Meter */}
         <div className="max-w-xs mx-auto mt-3">
-          <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden flex">
+          <div className="h-1.5 w-full bg-elevated rounded-full overflow-hidden flex">
             <div
-              className={`h-full transition-all duration-100 ${
+              className={`h-full transition-[width] duration-100 ${
                 isInTune
                   ? "bg-emerald-500"
                   : isFlat
@@ -900,7 +904,7 @@ export function GuitarTuner({
               }}
             />
           </div>
-          <div className="flex justify-between text-[10px] font-mono tabular-nums text-zinc-500 mt-1">
+          <div className="flex justify-between text-[11px] font-mono tabular-nums text-ink-muted mt-1">
             <span>Pitch Clarity</span>
             <span>
               {activeResult
@@ -912,15 +916,18 @@ export function GuitarTuner({
       </div>
 
       {/* 6 Interactive Guitar String Buttons (Manual String Lock & Reference Audio) */}
-      <div className="bg-zinc-900/75 border border-white/[0.08] rounded-xl p-4 sm:p-5 backdrop-blur-md">
+      <div className="studio-card rounded-xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div>
-            <h3 className="text-xs font-semibold text-zinc-200 uppercase tracking-wider font-mono flex items-center gap-1.5">
-              <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-              <span>String Lock & Reference Tones</span>
+            <h3 className="text-sm font-semibold tracking-tight text-ink-primary flex items-center gap-1.5">
+              <Volume2
+                className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+                aria-hidden="true"
+              />
+              <span>String Lock &amp; Reference Tones</span>
             </h3>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
-              Select a string to narrow DSP filter tracking and play an ear-tuning reference tone
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Tap a string to narrow DSP filter tracking and hear its reference pitch
             </p>
           </div>
 
@@ -932,9 +939,9 @@ export function GuitarTuner({
                 setLockedStringNumber(null);
                 resetTrackingState();
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800/90 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 border border-white/[0.08] text-xs font-mono cursor-pointer transition-all duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-lg bg-elevated text-ink-primary hover:bg-inset border border-border-subtle text-xs font-mono cursor-pointer transition-colors duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset to Auto</span>
             </button>
           )}
@@ -953,46 +960,46 @@ export function GuitarTuner({
                 key={str.string}
                 type="button"
                 onClick={() => handleSelectString(str)}
-                className={`relative flex flex-col items-center justify-center p-3 rounded-xl border transition-all duration-100 cursor-pointer group active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+                className={`relative flex flex-col items-center justify-center min-h-[96px] p-3 rounded-xl border transition-colors duration-100 cursor-pointer group active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
                   isTargeted
                     ? isInTune
-                      ? "bg-emerald-500/12 border-emerald-500/45"
-                      : "bg-amber-500/12 border-amber-500/45"
-                    : "bg-zinc-950/60 border-white/[0.08] hover:bg-zinc-900 hover:border-white/[0.16]"
+                      ? "bg-emerald-500/12 border-emerald-600/40 dark:border-emerald-500/45"
+                      : "bg-amber-500/12 border-amber-600/40 dark:border-amber-500/45"
+                    : "bg-inset border-border-subtle hover:bg-elevated hover:border-border-strong"
                 } ${isPlucking ? "scale-[0.97]" : ""}`}
               >
-                {/* Active / Lock Indicator Pip */}
                 {isTargeted && (
                   <span
-                    className={`absolute top-2 right-2 w-1.5 h-1.5 rounded-full ${
-                      isInTune ? "bg-emerald-400" : "bg-amber-400"
+                    className={`absolute top-2.5 right-2.5 w-2 h-2 rounded-full ${
+                      isInTune ? "bg-emerald-500" : "bg-amber-500"
                     }`}
                   />
                 )}
 
-                <span className="text-[11px] font-mono font-medium text-zinc-400 mb-0.5">
+                <span className="text-[11px] font-mono font-medium text-ink-secondary mb-0.5">
                   String {str.string}
-                  {isLocked ? " • Lock" : ""}
+                  {isLocked ? " · Lock" : ""}
                 </span>
 
                 <span
                   className={`text-2xl font-bold font-mono tabular-nums tracking-tight ${
                     isTargeted
                       ? isInTune
-                        ? "text-emerald-300"
-                        : "text-amber-300"
-                      : "text-zinc-100 group-hover:text-amber-200"
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : "text-amber-700 dark:text-amber-300"
+                      : "text-ink-primary"
                   }`}
                 >
                   {str.note}
                 </span>
 
-                <span className="text-[11px] font-mono tabular-nums text-zinc-400 mt-0.5">
+                <span className="text-[11px] font-mono tabular-nums text-ink-muted mt-0.5">
                   {str.frequency_hz.toFixed(2)} Hz
                 </span>
 
-                <span className="mt-1.5 flex items-center gap-1 text-[10px] font-mono text-zinc-500 group-hover:text-amber-300 transition-colors">
-                  <Volume2 className="w-3 h-3" /> Pluck
+                <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-mono text-ink-muted group-hover:text-ink-primary transition-colors">
+                  <Volume2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Pluck</span>
                 </span>
               </button>
             );

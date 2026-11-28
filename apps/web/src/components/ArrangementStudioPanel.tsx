@@ -11,7 +11,6 @@ import {
 import { guitarSynth } from "../lib/synth";
 import {
   Wand2,
-  Sparkles,
   Loader2,
   Music,
   Sliders,
@@ -25,7 +24,7 @@ export interface ArrangementStudioPanelProps {
   jobId: string;
   originalTablature: TablatureData;
   arrangements: ArrangementVariation[];
-  activeArrangementId: string | null; // null = Original Transcription Tab
+  activeArrangementId: string | null;
   onSelectArrangement: (arrangementId: string | null) => void;
   onGenerateArrangement: (request: ArrangementRequest) => Promise<void>;
   onSelectChordForDiagram?: (chordName: string) => void;
@@ -38,27 +37,27 @@ const ARRANGEMENT_STYLES: {
 }[] = [
   {
     style: "Fingerstyle",
-    badge: "Polyphonic Thumb + Melody",
+    badge: "Thumb + Melody",
     tagline:
-      "Alternating thumb bass on strings 5–6 with lyrical fingerpicked melody & open harmonics",
+      "Alternating thumb bass on strings 5–6 with lyrical fingerpicked melody and open harmonics.",
   },
   {
     style: "Neo Soul",
-    badge: "9th/11th Voicings & Slides",
+    badge: "9th / 11th Voicings",
     tagline:
-      "Extended R&B shell chords, double-stop embellishments & syncopated ghost notes",
+      "Extended R&B shell chords, double-stop embellishments, and syncopated ghost notes.",
   },
   {
     style: "Jazz Chord Melody",
-    badge: "Drop-2 & Walking Bass",
+    badge: "Drop-2 & Walking",
     tagline:
-      "Sophisticated jazz voice leading, tritone substitutions & chromatic bass motion",
+      "Jazz voice leading, tritone substitutions, and chromatic walking bass motion.",
   },
   {
     style: "Acoustic Strumming",
     badge: "Rhythmic Folk / Pop",
     tagline:
-      "Dynamic root-strum patterns with open-string resonance & percussive muting",
+      "Dynamic root-strum patterns with open-string resonance and percussive muting.",
   },
 ];
 
@@ -68,7 +67,7 @@ const DIFFICULTY_LEVELS: DifficultyLevel[] = [
   "Advanced",
 ];
 
-const TEMPO_PRESETS = [0.5, 0.75, 0.9, 1.0, 1.15, 1.25, 1.5];
+const TEMPO_PRESETS = [0.5, 0.75, 0.9, 1.0];
 
 export function ArrangementStudioPanel({
   jobId,
@@ -106,76 +105,54 @@ export function ArrangementStudioPanel({
   const getDifficultyBadgeClass = (diff: DifficultyLevel) => {
     switch (diff) {
       case "Beginner":
-        return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
+        return "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-600/25";
       case "Intermediate":
-        return "bg-amber-500/15 text-amber-300 border-amber-500/30";
+        return "bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-600/25";
       case "Advanced":
-        return "bg-rose-500/15 text-rose-300 border-rose-500/30";
+        return "bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-600/25";
       default:
-        return "bg-slate-800 text-slate-300 border-slate-700";
-    }
-  };
-
-  const getStyleAccentClass = (st: ArrangementStyle) => {
-    switch (st) {
-      case "Fingerstyle":
-        return "border-amber-500/50 bg-amber-500/10 text-amber-300";
-      case "Neo Soul":
-        return "border-purple-500/50 bg-purple-500/10 text-purple-300";
-      case "Jazz Chord Melody":
-        return "border-indigo-500/50 bg-indigo-500/10 text-indigo-300";
-      case "Acoustic Strumming":
-        return "border-emerald-500/50 bg-emerald-500/10 text-emerald-300";
+        return "bg-elevated text-ink-secondary border-border-subtle";
     }
   };
 
   return (
     <div
-      className="w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 backdrop-blur-md shadow-2xl space-y-5"
-      aria-label="AI Guitar Arrangement Studio Panel"
+      className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-5"
+      aria-label="Guitar Arrangement Studio Panel"
+      data-job-id={jobId}
     >
-      {/* Studio Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border-subtle">
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-gradient-to-br from-amber-500/20 to-rose-500/20 border border-amber-500/40 text-amber-400">
-              <Wand2 className="w-4 h-4" />
-            </div>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-100 font-mono">
-              AI Guitar Arrangement Studio
+          <div className="flex items-center gap-2">
+            <Wand2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <h2 className="text-sm font-semibold tracking-tight text-ink-primary">
+              Arrangement Studio
             </h2>
-            <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-              Phase 3 Intelligence
-            </span>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Synthesize custom polyphonic guitar arrangements with separated{" "}
-            <strong className="text-amber-300">thumb bass</strong>,{" "}
-            <strong className="text-sky-300">melody</strong>, and{" "}
-            <strong className="text-emerald-300">inner harmony</strong> voices
-            via{" "}
-            <code className="text-[11px] text-slate-300 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800">
-              POST /api/v1/analyze/{jobId}/arrange
-            </code>
+          <p className="text-xs text-ink-secondary mt-1">
+            Generate polyphonic guitar variations with separated bass, melody, and inner harmony voices.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
-          <Layers className="w-3.5 h-3.5 text-amber-400" />
+        <div className="flex items-center gap-1.5 text-xs font-mono text-ink-secondary">
+          <Layers className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
           <span>
-            Available Variations:{" "}
-            <strong className="text-white">{arrangements.length + 1}</strong>
+            Variations:{" "}
+            <strong className="text-ink-primary">
+              {arrangements.length + 1}
+            </strong>
           </span>
         </div>
       </div>
 
       {/* Generator Controls Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* 1. Style Selector (6 cols) */}
+        {/* 1. Style Selector */}
         <div className="lg:col-span-6 space-y-2">
-          <label className="block text-xs font-mono font-semibold text-slate-300">
-            1. Arrangement Style (`style`)
-          </label>
+          <span className="block text-xs font-medium text-ink-secondary">
+            Arrangement Style
+          </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {ARRANGEMENT_STYLES.map((item) => {
               const isSelected = style === item.style;
@@ -184,27 +161,27 @@ export function ArrangementStudioPanel({
                   key={item.style}
                   type="button"
                   onClick={() => setStyle(item.style)}
-                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                  className={`text-left p-3 rounded-lg border transition-colors cursor-pointer flex flex-col justify-between ${
                     isSelected
-                      ? "bg-slate-800/95 border-amber-500/70 shadow-lg shadow-amber-500/10"
-                      : "bg-slate-950/60 border-slate-800 hover:border-slate-700"
+                      ? "bg-elevated border-emerald-600/50 dark:border-emerald-500/50"
+                      : "bg-inset border-border-subtle hover:border-border-strong"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold font-mono text-white">
+                    <span className="text-xs font-semibold text-ink-primary">
                       {item.style}
                     </span>
                     <span
-                      className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                         isSelected
-                          ? "bg-amber-500 text-slate-950 border-amber-300 font-bold"
-                          : "bg-slate-900 text-slate-400 border-slate-800"
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-600/30"
+                          : "bg-surface text-ink-muted border-border-subtle"
                       }`}
                     >
                       {item.badge}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1.5 line-clamp-2 leading-snug">
+                  <p className="text-[11px] text-ink-secondary mt-1.5 line-clamp-2 leading-snug">
                     {item.tagline}
                   </p>
                 </button>
@@ -213,14 +190,14 @@ export function ArrangementStudioPanel({
           </div>
         </div>
 
-        {/* 2. Difficulty, Capo & Tempo Scale (6 cols) */}
-        <div className="lg:col-span-6 flex flex-col justify-between gap-3 bg-slate-950/60 border border-slate-800/90 rounded-xl p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {/* Difficulty Selector */}
+        {/* 2. Difficulty, Capo & Tempo Scale */}
+        <div className="lg:col-span-6 flex flex-col justify-between gap-4 bg-inset border border-border-subtle rounded-lg p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Difficulty */}
             <div className="space-y-1.5">
-              <label className="flex items-center justify-between text-xs font-mono text-slate-300 font-semibold">
-                <span>2. Difficulty</span>
-              </label>
+              <span className="text-xs font-medium text-ink-secondary block">
+                Difficulty
+              </span>
               <div className="flex flex-col gap-1.5">
                 {DIFFICULTY_LEVELS.map((lvl) => {
                   const isSelected = difficulty === lvl;
@@ -229,28 +206,28 @@ export function ArrangementStudioPanel({
                       key={lvl}
                       type="button"
                       onClick={() => setDifficulty(lvl)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border transition-all cursor-pointer text-left flex items-center justify-between ${
+                      className={`min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-left flex items-center justify-between ${
                         isSelected
-                          ? "bg-amber-500 text-slate-950 border-amber-300 shadow-sm"
-                          : "bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700"
+                          ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                          : "bg-surface text-ink-secondary border-border-subtle hover:border-border-strong hover:text-ink-primary"
                       }`}
                     >
                       <span>{lvl}</span>
-                      {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                      {isSelected && <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Capo Selector (0 to 12) */}
-            <div className="space-y-1.5">
+            {/* Capo */}
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-slate-300 font-semibold flex items-center gap-1">
-                  <Sliders className="w-3 h-3 text-amber-400" />
-                  3. Capo (0–12)
+                <span className="text-ink-secondary font-medium flex items-center gap-1">
+                  <Sliders className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                  Capo
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-surface text-ink-primary border border-border-subtle font-semibold">
                   {capo === 0 ? "Open" : `Fret ${capo}`}
                 </span>
               </div>
@@ -261,16 +238,16 @@ export function ArrangementStudioPanel({
                 max={12}
                 step={1}
                 value={capo}
-                aria-label="Arrangement Capo Position (0 to 12)"
+                aria-label="Arrangement Capo Position"
                 onChange={(e) =>
                   setCapo(
                     Math.max(0, Math.min(12, parseInt(e.target.value, 10) || 0))
                   )
                 }
-                className="w-full h-2 bg-slate-800 accent-amber-500 rounded-lg cursor-pointer"
+                className="w-full h-1.5 accent-emerald-500 rounded-lg cursor-pointer"
               />
 
-              <div className="grid grid-cols-4 gap-1 pt-1">
+              <div className="grid grid-cols-4 gap-1">
                 {[0, 2, 4, 7].map((presetCapo) => (
                   <button
                     key={presetCapo}
@@ -278,24 +255,24 @@ export function ArrangementStudioPanel({
                     onClick={() => setCapo(presetCapo)}
                     className={`py-1 rounded text-[10px] font-mono border cursor-pointer ${
                       capo === presetCapo
-                        ? "bg-amber-500 text-slate-950 border-amber-300 font-bold"
-                        : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
+                        ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                        : "bg-surface text-ink-secondary border-border-subtle hover:text-ink-primary"
                     }`}
                   >
-                    {presetCapo === 0 ? "None" : `${presetCapo}fr`}
+                    {presetCapo === 0 ? "0" : `${presetCapo}f`}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Tempo Scale Selector (0.5x to 1.5x) */}
-            <div className="space-y-1.5">
+            {/* Tempo Scale */}
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-slate-300 font-semibold flex items-center gap-1">
-                  <Gauge className="w-3 h-3 text-indigo-400" />
-                  4. Tempo Scale
+                <span className="text-ink-secondary font-medium flex items-center gap-1">
+                  <Gauge className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                  Tempo
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-surface text-ink-primary border border-border-subtle font-semibold tabular-nums">
                   {tempoScale.toFixed(2)}x
                 </span>
               </div>
@@ -306,7 +283,7 @@ export function ArrangementStudioPanel({
                 max={1.5}
                 step={0.05}
                 value={tempoScale}
-                aria-label="Arrangement Tempo Scale (0.5x to 1.5x)"
+                aria-label="Arrangement Tempo Scale"
                 onChange={(e) =>
                   setTempoScale(
                     Math.max(
@@ -315,19 +292,19 @@ export function ArrangementStudioPanel({
                     )
                   )
                 }
-                className="w-full h-2 bg-slate-800 accent-indigo-500 rounded-lg cursor-pointer"
+                className="w-full h-1.5 accent-emerald-500 rounded-lg cursor-pointer"
               />
 
-              <div className="flex flex-wrap gap-1 pt-1">
-                {TEMPO_PRESETS.slice(0, 4).map((t) => (
+              <div className="grid grid-cols-4 gap-1">
+                {TEMPO_PRESETS.map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setTempoScale(t)}
-                    className={`px-1.5 py-1 rounded text-[10px] font-mono border cursor-pointer ${
+                    className={`py-1 rounded text-[10px] font-mono border cursor-pointer ${
                       Math.abs(tempoScale - t) < 0.02
-                        ? "bg-indigo-500 text-white border-indigo-300 font-bold"
-                        : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
+                        ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                        : "bg-surface text-ink-secondary border-border-subtle hover:text-ink-primary"
                     }`}
                   >
                     {t}x
@@ -337,31 +314,28 @@ export function ArrangementStudioPanel({
             </div>
           </div>
 
-          {/* Generate CTA Button */}
-          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[11px] font-mono text-slate-400">
-              Target:{" "}
-              <strong className="text-amber-300">{style}</strong> •{" "}
-              <strong className="text-slate-200">{difficulty}</strong> • Capo{" "}
-              <strong className="text-slate-200">{capo}</strong> •{" "}
-              <strong className="text-slate-200">{tempoScale}x</strong>
+          {/* Generate CTA */}
+          <div className="pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-3">
+            <div className="text-[11px] font-mono text-ink-muted">
+              <strong className="text-ink-primary">{style}</strong> ·{" "}
+              {difficulty} · Capo {capo} · {tempoScale.toFixed(2)}x
             </div>
 
             <button
               type="button"
               onClick={handleGenerate}
               disabled={isGenerating}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-mono font-bold bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-500 hover:from-amber-400 hover:via-rose-400 hover:to-indigo-400 text-white shadow-lg shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-60 w-full sm:w-auto"
+              className="inline-flex items-center justify-center gap-2 min-h-[38px] px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer disabled:opacity-60 w-full sm:w-auto active:scale-[0.98]"
             >
               {isGenerating ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Synthesizing Arrangement...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>Generating…</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-4 h-4" />
-                  <span>Generate AI Arrangement</span>
+                  <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Generate Arrangement</span>
                 </>
               )}
             </button>
@@ -369,49 +343,40 @@ export function ArrangementStudioPanel({
         </div>
       </div>
 
-      {/* Selectable Arrangement Variations Switcher Bar */}
-      <div className="space-y-3 pt-2 border-t border-slate-800/80">
+      {/* Variation Switcher Bar */}
+      <div className="space-y-3 pt-3 border-t border-border-subtle">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-            <Music className="w-3.5 h-3.5 text-amber-400" />
-            Active Tablature &amp; Arrangement Switcher
+          <span className="text-xs font-semibold text-ink-primary flex items-center gap-1.5">
+            <Music className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+            Active Tablature Variations
           </span>
-          <span className="text-[11px] font-mono text-slate-400">
-            Click any tab below to switch the 6-string Tablature Viewer &amp;
-            Export Hub
+          <span className="text-[11px] text-ink-muted">
+            Select a variation to switch the tablature viewer and export target
           </span>
         </div>
 
         <div
           className="flex flex-wrap items-center gap-2"
           role="tablist"
-          aria-label="Tablature and AI Arrangement Variations"
+          aria-label="Tablature variations"
         >
-          {/* Original Transcription Tab */}
           <button
             type="button"
             role="tab"
             aria-selected={activeArrangementId === null}
             onClick={() => onSelectArrangement(null)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer flex items-center gap-2 ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer flex items-center gap-2 ${
               activeArrangementId === null
-                ? "bg-amber-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/20"
-                : "bg-slate-950/80 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white"
+                ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                : "bg-inset text-ink-secondary border-border-subtle hover:border-border-strong hover:text-ink-primary"
             }`}
           >
-            <span>Original Transcription Tab</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.5 rounded ${
-                activeArrangementId === null
-                  ? "bg-slate-950/20 text-slate-950 font-bold"
-                  : "bg-slate-900 text-slate-400"
-              }`}
-            >
+            <span>Original Transcription</span>
+            <span className="text-[10px] font-mono opacity-75">
               {originalTablature.difficulty}
             </span>
           </button>
 
-          {/* AI Arrangement Variations */}
           {arrangements.map((variation) => {
             const isSelected =
               activeArrangementId === variation.arrangement_id;
@@ -422,25 +387,14 @@ export function ArrangementStudioPanel({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => onSelectArrangement(variation.arrangement_id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer flex items-center gap-2 ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer flex items-center gap-2 ${
                   isSelected
-                    ? "bg-gradient-to-r from-amber-500 to-rose-500 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/20"
-                    : "bg-slate-950/80 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white"
+                    ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                    : "bg-inset text-ink-secondary border-border-subtle hover:border-border-strong hover:text-ink-primary"
                 }`}
               >
-                <Sparkles
-                  className={`w-3.5 h-3.5 ${
-                    isSelected ? "text-slate-950" : "text-amber-400"
-                  }`}
-                />
                 <span>{variation.title}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded ${
-                    isSelected
-                      ? "bg-slate-950/20 text-slate-950 font-bold"
-                      : "bg-slate-900 text-amber-300"
-                  }`}
-                >
+                <span className="text-[10px] font-mono opacity-75">
                   {variation.difficulty}
                 </span>
               </button>
@@ -448,49 +402,40 @@ export function ArrangementStudioPanel({
           })}
         </div>
 
-        {/* Active Arrangement Metadata Card (Title, Description, Difficulty Badge & Reharmonized Chords Used) */}
+        {/* Active Variation Details */}
         {activeVariation ? (
-          <div className="rounded-xl bg-slate-950/80 border border-amber-500/30 p-4 space-y-3 animate-in fade-in duration-150">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="rounded-lg bg-inset border border-border-subtle p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-bold font-mono text-white">
+                  <h3 className="text-sm font-semibold text-ink-primary">
                     {activeVariation.title}
                   </h3>
-                  <span
-                    className={`px-2 py-0.5 text-[10px] font-mono font-bold rounded-full border ${getStyleAccentClass(
-                      activeVariation.style
-                    )}`}
-                  >
+                  <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-surface text-ink-secondary border border-border-subtle">
                     {activeVariation.style}
                   </span>
                   <span
-                    className={`px-2 py-0.5 text-[10px] font-mono font-bold rounded-full border ${getDifficultyBadgeClass(
+                    className={`px-2 py-0.5 text-[10px] font-mono rounded-md border ${getDifficultyBadgeClass(
                       activeVariation.difficulty
                     )}`}
                   >
                     {activeVariation.difficulty}
                   </span>
-                  <span className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-900 text-slate-300 border border-slate-800">
-                    Capo: {activeVariation.tablature.capo || 0}
+                  <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-surface text-ink-muted border border-border-subtle">
+                    Capo {activeVariation.tablature.capo || 0}
                   </span>
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs text-ink-secondary leading-relaxed">
                   {activeVariation.description}
                 </p>
               </div>
-
-              <span className="text-[10px] font-mono text-slate-500">
-                ID: {activeVariation.arrangement_id}
-              </span>
             </div>
 
-            {/* Chords Used in this Arrangement Variation */}
             {activeVariation.chords_used &&
               activeVariation.chords_used.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
-                  <span className="text-[11px] font-mono text-slate-400">
-                    Reharmonized Chords Used (`chords_used`):
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border-subtle">
+                  <span className="text-[11px] font-mono text-ink-muted">
+                    Voicings:
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {activeVariation.chords_used.map((chordSymbol, idx) => (
@@ -501,10 +446,9 @@ export function ArrangementStudioPanel({
                           guitarSynth.playChord(chordSymbol, 1.8);
                           onSelectChordForDiagram?.(chordSymbol);
                         }}
-                        title={`Audition ${chordSymbol} voicing`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-700 hover:border-amber-400/50 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-surface hover:bg-elevated text-ink-primary border border-border-subtle transition-colors cursor-pointer"
                       >
-                        <Volume2 className="w-3 h-3 text-amber-400" />
+                        <Volume2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                         <span>{chordSymbol}</span>
                       </button>
                     ))}
@@ -513,23 +457,21 @@ export function ArrangementStudioPanel({
               )}
           </div>
         ) : (
-          <div className="rounded-xl bg-slate-950/50 border border-slate-800/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
-            <div>
-              Viewing <strong className="text-white">Original Transcription Tab</strong>{" "}
-              ({originalTablature.measures.length} measures •{" "}
-              {originalTablature.difficulty} tier • Capo{" "}
-              {originalTablature.capo || 0}). Select an AI Arrangement tab above
-              or generate a new style variation!
-            </div>
+          <div className="rounded-lg bg-inset border border-border-subtle px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+            <span>
+              Viewing <strong className="text-ink-primary">Original Transcription</strong> (
+              {originalTablature.measures.length} measures ·{" "}
+              {originalTablature.difficulty} · Capo {originalTablature.capo || 0})
+            </span>
             {arrangements[0] && (
               <button
                 type="button"
                 onClick={() =>
                   onSelectArrangement(arrangements[0].arrangement_id)
                 }
-                className="text-amber-400 hover:underline font-semibold cursor-pointer"
+                className="text-emerald-700 dark:text-emerald-400 hover:underline font-mono font-semibold cursor-pointer"
               >
-                Switch to {arrangements[0].title} →
+                Open {arrangements[0].title}
               </button>
             )}
           </div>

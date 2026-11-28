@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import { GUITAR_CHORD_VOICINGS } from "../lib/mock-data";
-import { Guitar, Volume2, Sparkles, Hash, Music2, Check } from "lucide-react";
+import { Guitar, Volume2, Sparkles } from "lucide-react";
 import { guitarSynth } from "../lib/synth";
 
 export interface ActiveFretNote {
@@ -25,12 +25,12 @@ interface GuitarFretboardProps {
 
 // Standard Guitar String Configuration (String 1 = High e, String 6 = Low E)
 const STRINGS_DEF = [
-  { stringNum: 1, name: "e", baseMidi: 64, thickness: "h-[1.5px] bg-stone-300" }, // High E
-  { stringNum: 2, name: "B", baseMidi: 59, thickness: "h-[1.8px] bg-stone-300" },
-  { stringNum: 3, name: "G", baseMidi: 55, thickness: "h-[2.0px] bg-amber-200/70" },
-  { stringNum: 4, name: "D", baseMidi: 50, thickness: "h-[2.3px] bg-amber-300/80" },
-  { stringNum: 5, name: "A", baseMidi: 45, thickness: "h-[2.7px] bg-stone-400" },
-  { stringNum: 6, name: "E", baseMidi: 40, thickness: "h-[3.2px] bg-stone-400" }, // Low E
+  { stringNum: 1, name: "e", baseMidi: 64, thicknessPx: 1.25 },
+  { stringNum: 2, name: "B", baseMidi: 59, thicknessPx: 1.5 },
+  { stringNum: 3, name: "G", baseMidi: 55, thicknessPx: 1.75 },
+  { stringNum: 4, name: "D", baseMidi: 50, thicknessPx: 2.1 },
+  { stringNum: 5, name: "A", baseMidi: 45, thicknessPx: 2.5 },
+  { stringNum: 6, name: "E", baseMidi: 40, thicknessPx: 2.9 },
 ];
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -55,7 +55,7 @@ export function GuitarFretboard({
   activeNotes = [],
   tuning,
   capo = 0,
-  fretCount = 17, // 17 frets standard: perfectly covers 0-14 in fingerstyle tabs like Isn't She Lovely!
+  fretCount = 17,
   interactive = true,
 }: GuitarFretboardProps) {
   const fretScrollRef = useRef<HTMLDivElement>(null);
@@ -114,7 +114,7 @@ export function GuitarFretboard({
     return map;
   }, [currentNotes]);
 
-  // Handle clicking a fret cell to trigger immediate acoustic/electric note
+  // Handle clicking a fret cell to trigger immediate note playback
   const handleFretClick = (stringNum: number, fret: number) => {
     if (!interactive) return;
 
@@ -149,144 +149,155 @@ export function GuitarFretboard({
   };
 
   return (
-    <div className="w-full rounded-2xl border border-white/[0.08] bg-zinc-950/90 p-4 sm:p-5 shadow-2xl space-y-4 font-mono">
+    <div className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-4">
       {/* Header: Title, Live Status & Display Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-400">
-            <Guitar className="w-4 h-4" />
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/12 border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+            <Guitar className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+              <h3 className="text-xs font-semibold text-ink-primary">
                 Interactive Guitar Fretboard
               </h3>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-amber-300 border border-white/[0.08]">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-elevated text-ink-secondary border border-border-subtle">
                 {fretCount} Frets
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400">
-              Sinkronisasi nada live dari tab &amp; klik fretboard untuk memainkan nada.
+            <p className="text-[11px] text-ink-secondary">
+              Synced to live tab playback · click any fret to audition
             </p>
           </div>
         </div>
 
         {/* Action Controls: Display Mode & Live Status */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Active Note Feedback HUD */}
           {clickedFeedback ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold animate-pulse">
-              <Volume2 className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/12 border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-semibold">
+              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
                 S{clickedFeedback.string} Fret {clickedFeedback.fret} ({clickedFeedback.pitch})
               </span>
             </div>
           ) : currentNotes.length > 0 ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-elevated border border-border-subtle text-ink-primary text-xs font-mono font-medium">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <span>
                 {currentNotes.length} Note{currentNotes.length > 1 ? "s" : ""} Active
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-1 text-[11px] text-zinc-500 px-2 py-0.5">
-              <span>Siap Dimainkan</span>
+            <div className="flex items-center gap-1 text-[11px] font-mono text-ink-muted px-2 py-0.5">
+              <span>Ready</span>
             </div>
           )}
 
           {/* Toggle Display Label (Fret / Pitch / Both) */}
-          <div className="flex items-center rounded-lg border border-white/[0.08] bg-zinc-900 p-0.5 text-[11px]">
+          <div className="flex items-center rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono">
             <button
               type="button"
               onClick={() => setDisplayMode("fret")}
-              className={`px-2 py-0.5 rounded transition cursor-pointer ${
+              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
                 displayMode === "fret"
-                  ? "bg-zinc-800 text-zinc-100 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-surface text-ink-primary font-semibold shadow-xs"
+                  : "text-ink-muted hover:text-ink-primary"
               }`}
-              title="Tampilkan Nomor Fret"
+              title="Show fret numbers"
             >
               Fret #
             </button>
             <button
               type="button"
               onClick={() => setDisplayMode("pitch")}
-              className={`px-2 py-0.5 rounded transition cursor-pointer ${
+              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
                 displayMode === "pitch"
-                  ? "bg-zinc-800 text-zinc-100 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-surface text-ink-primary font-semibold shadow-xs"
+                  : "text-ink-muted hover:text-ink-primary"
               }`}
-              title="Tampilkan Nama Not (Pitch)"
+              title="Show pitch names"
             >
-              Not (Pitch)
+              Pitch
             </button>
             <button
               type="button"
               onClick={() => setDisplayMode("both")}
-              className={`px-2 py-0.5 rounded transition cursor-pointer ${
+              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
                 displayMode === "both"
-                  ? "bg-zinc-800 text-zinc-100 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-surface text-ink-primary font-semibold shadow-xs"
+                  : "text-ink-muted hover:text-ink-primary"
               }`}
-              title="Tampilkan Keduanya"
+              title="Show both fret and pitch"
             >
-              Kedua
+              Both
             </button>
           </div>
         </div>
       </div>
 
       {/* Sub-header: Quick Navigation Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-zinc-500">Navigasi Fret:</span>
-          <div className="flex items-center gap-1 text-[10px]">
+          <span className="text-[11px] font-mono text-ink-muted">Zone:</span>
+          <div className="flex items-center gap-1 text-[11px] font-mono">
             <button
               type="button"
               onClick={() => scrollToFretZone(0)}
-              className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/[0.06] cursor-pointer active:scale-95 transition"
+              className="px-2 py-0.5 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer active:scale-95 transition-colors"
             >
-              Nut (0–4)
+              0–4
             </button>
             <button
               type="button"
               onClick={() => scrollToFretZone(280)}
-              className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/[0.06] cursor-pointer active:scale-95 transition"
+              className="px-2 py-0.5 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer active:scale-95 transition-colors"
             >
-              Frets 5–8
+              5–8
             </button>
             <button
               type="button"
               onClick={() => scrollToFretZone(560)}
-              className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/[0.06] cursor-pointer active:scale-95 transition"
+              className="px-2 py-0.5 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer active:scale-95 transition-colors"
             >
-              Frets 9–12
+              9–12
             </button>
             <button
               type="button"
               onClick={() => scrollToFretZone(840)}
-              className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/[0.06] cursor-pointer active:scale-95 transition"
+              className="px-2 py-0.5 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer active:scale-95 transition-colors"
             >
-              Frets 13–{fretCount}
+              13–{fretCount}
             </button>
           </div>
         </div>
 
-        <div className="text-[11px] text-zinc-500 hidden sm:block">
-          <span className="text-amber-400 font-bold">●</span> Bass &nbsp;
-          <span className="text-sky-400 font-bold">●</span> Melody &nbsp;
-          <span className="text-emerald-400 font-bold">○</span> Open Ring
+        <div className="text-[11px] font-mono text-ink-muted hidden sm:flex items-center gap-3">
+          <span>
+            <span className="text-amber-500 font-bold">●</span> Bass
+          </span>
+          <span>
+            <span className="text-sky-500 font-bold">●</span> Melody
+          </span>
+          <span>
+            <span className="text-emerald-500 font-bold">○</span> Open
+          </span>
         </div>
       </div>
 
       {/* Horizontal Scrollable Guitar Neck */}
       <div
         ref={fretScrollRef}
-        className="overflow-x-auto py-1 scroll-smooth select-none no-scrollbar"
+        className="overflow-x-auto py-1 scroll-smooth select-none touch-pan-x no-scrollbar"
       >
-        <div className="min-w-[920px] bg-[#101216] border border-white/[0.08] rounded-xl p-4 shadow-inner relative">
+        <div
+          className="min-w-[920px] border border-border-subtle rounded-xl p-4 relative"
+          style={{ backgroundColor: "var(--fret-wood)" }}
+        >
           {/* Bone Nut (Fret 0 Boundary) */}
-          <div className="absolute top-4 bottom-7 left-[86px] w-2 bg-gradient-to-r from-stone-300 via-stone-100 to-stone-300 rounded-[2px] shadow-[0_0_8px_rgba(255,255,255,0.2)] z-20 pointer-events-none" />
+          <div
+            className="absolute top-4 bottom-7 left-[86px] w-1.5 rounded-[2px] z-20 pointer-events-none"
+            style={{ backgroundColor: "var(--fret-nut)" }}
+          />
 
           {/* 6 Guitar Strings & Fret Cells */}
           <div className="relative pl-[78px]">
@@ -304,23 +315,22 @@ export function GuitarFretboard({
                     className="relative flex items-center h-5 group/string"
                   >
                     {/* String Label & Nut Indicator on the Left */}
-                    <div className="absolute -left-[76px] flex items-center gap-1.5 w-[70px] z-30">
-                      <span className="text-xs font-bold text-zinc-300 w-3 text-right">
+                    <div className="absolute -left-[76px] flex items-center gap-1.5 w-[70px] z-30 font-mono">
+                      <span className="text-xs font-bold text-ink-primary w-3 text-right">
                         {strDef.name}
                       </span>
-                      <span className="text-[10px] text-zinc-500 w-2.5">
+                      <span className="text-[10px] text-ink-muted w-2.5">
                         {strNum}
                       </span>
 
-                      {/* Nut Open Note Trigger Button */}
                       <button
                         type="button"
                         onClick={() => handleFretClick(strNum, 0)}
                         title={`Nut (Fret 0): Open ${strDef.name}-string (${openPitch.fullPitch})`}
-                        className={`flex items-center justify-center h-5 w-5 rounded-md border text-[10px] font-bold cursor-pointer transition active:scale-95 ${
+                        className={`flex items-center justify-center h-5 w-5 rounded-md border text-[10px] font-bold cursor-pointer transition-colors active:scale-95 ${
                           isOpenStringActive
-                            ? "bg-emerald-400 text-zinc-950 border-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.8)] ring-2 ring-emerald-400/40 animate-pulse"
-                            : "border-white/[0.1] bg-zinc-900/90 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+                            ? "bg-emerald-500 text-white border-emerald-400 ring-2 ring-emerald-500/35"
+                            : "border-border-strong bg-surface text-ink-secondary hover:text-ink-primary hover:bg-elevated"
                         }`}
                       >
                         {isOpenStringActive ? (
@@ -333,7 +343,11 @@ export function GuitarFretboard({
 
                     {/* Physical String Line */}
                     <div
-                      className={`w-full ${strDef.thickness} shadow-[0_1px_2px_rgba(0,0,0,0.8)] pointer-events-none`}
+                      className="w-full pointer-events-none"
+                      style={{
+                        height: `${strDef.thicknessPx}px`,
+                        backgroundColor: "var(--fret-string)",
+                      }}
                     />
 
                     {/* Interactive Fret Cells along this string */}
@@ -352,35 +366,30 @@ export function GuitarFretboard({
                             type="button"
                             onClick={() => handleFretClick(strNum, fret)}
                             title={`String ${strNum} (${strDef.name}), Fret ${fret}: ${pitch.fullPitch} - Click to play`}
-                            className={`flex-1 h-full flex items-center justify-center relative cursor-pointer group/fret hover:bg-white/[0.04] transition-colors ${
-                              isClicked ? "bg-amber-400/20" : ""
+                            className={`flex-1 h-full flex items-center justify-center relative cursor-pointer group/fret hover:bg-emerald-500/8 transition-colors ${
+                              isClicked ? "bg-emerald-500/15" : ""
                             }`}
                           >
-                            {/* Hover Fret Wire Subtle Guide */}
-                            <span className="absolute inset-y-0 right-0 w-[1px] bg-transparent group-hover/fret:bg-amber-400/40" />
-
-                            {/* Dynamic Hover Ghost Note Preview (when not already active) */}
                             {!noteActive && !isClicked && interactive && (
-                              <div className="pointer-events-none opacity-0 group-hover/fret:opacity-100 transition-opacity duration-75 relative z-10 flex items-center justify-center rounded-full px-1.5 h-5 min-w-[26px] text-[10px] font-bold bg-zinc-800/95 text-amber-300 border border-amber-400/50 shadow-md">
+                              <div className="pointer-events-none opacity-0 group-hover/fret:opacity-100 transition-opacity duration-75 relative z-10 flex items-center justify-center rounded-full px-1.5 h-5 min-w-[26px] text-[10px] font-mono font-bold bg-surface text-ink-primary border border-border-strong shadow-xs">
                                 {displayMode === "fret" && fret}
                                 {displayMode === "pitch" && pitch.noteName}
                                 {displayMode === "both" && `${fret}:${pitch.noteName}`}
                               </div>
                             )}
 
-                            {/* Active or Clicked Note Badge */}
                             {(noteActive || isClicked) && (
                               <div
-                                className={`relative z-20 flex items-center justify-center rounded-full font-bold shadow-lg transition-transform animate-in zoom-in-75 duration-100 ${
+                                className={`relative z-20 flex items-center justify-center rounded-full font-mono font-bold shadow-xs transition-transform ${
                                   displayMode === "both"
                                     ? "px-1.5 h-5 min-w-[26px] text-[10px]"
                                     : "h-5 w-5 text-[10px]"
                                 } ${
                                   strNum >= 5
-                                    ? "bg-amber-400 text-zinc-950 shadow-amber-400/50 ring-2 ring-amber-400/40"
+                                    ? "bg-amber-500 text-zinc-950 ring-2 ring-amber-400/40"
                                     : strNum <= 2
-                                    ? "bg-sky-400 text-zinc-950 shadow-sky-400/50 ring-2 ring-sky-400/40"
-                                    : "bg-emerald-400 text-zinc-950 shadow-emerald-400/50 ring-2 ring-emerald-400/40"
+                                    ? "bg-sky-500 text-zinc-950 ring-2 ring-sky-400/40"
+                                    : "bg-emerald-500 text-white ring-2 ring-emerald-400/40"
                                 }`}
                               >
                                 {displayMode === "fret" && fret}
@@ -397,7 +406,7 @@ export function GuitarFretboard({
               })}
             </div>
 
-            {/* Fret Wires, Inlays & Fret Numbers (aligned to left-[78px] matching string cells) */}
+            {/* Fret Wires, Inlays & Fret Numbers */}
             <div className="absolute top-0 bottom-0 right-0 left-[78px] flex pointer-events-none">
               {Array.from({ length: fretCount }).map((_, fIdx) => {
                 const fretNum = fIdx + 1;
@@ -407,32 +416,36 @@ export function GuitarFretboard({
                 return (
                   <div
                     key={fretNum}
-                    className="flex-1 border-r border-zinc-700/80 relative flex flex-col justify-end items-center pb-0"
+                    className="flex-1 relative flex flex-col justify-end items-center pb-0"
+                    style={{ borderRight: "1px solid var(--fret-wire)" }}
                   >
-                    {/* Metallic Nickel Fret Wire */}
-                    <div className="absolute right-0 top-0 bottom-0 w-[1px] bg-gradient-to-b from-stone-400 via-stone-200 to-stone-400 shadow-[0_0_2px_rgba(255,255,255,0.3)]" />
-
-                    {/* Single Pearl Dot Inlay in Fretboard Center */}
                     {isSingleDot && (
-                      <div className="absolute top-[50%] -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-stone-300/40 shadow-inner" />
+                      <div
+                        className="absolute top-[50%] -translate-y-1/2 w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: "var(--fret-inlay)" }}
+                      />
                     )}
 
-                    {/* Double Dot 12th / 24th Octave Inlay */}
                     {isDoubleDot && (
                       <div className="absolute top-[50%] -translate-y-1/2 flex gap-2">
-                        <div className="w-2 h-2 rounded-full bg-amber-300/50 shadow-inner" />
-                        <div className="w-2 h-2 rounded-full bg-amber-300/50 shadow-inner" />
+                        <div
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: "var(--fret-inlay)" }}
+                        />
+                        <div
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: "var(--fret-inlay)" }}
+                        />
                       </div>
                     )}
 
-                    {/* Fret Number Label Beneath Neck */}
                     <span
                       className={`text-[10px] font-mono mt-3 ${
                         isDoubleDot
-                          ? "text-amber-400 font-bold"
+                          ? "text-emerald-600 dark:text-emerald-400 font-bold"
                           : isSingleDot
-                          ? "text-zinc-300 font-medium"
-                          : "text-zinc-600"
+                          ? "text-ink-secondary font-medium"
+                          : "text-ink-muted"
                       }`}
                     >
                       {fretNum}
