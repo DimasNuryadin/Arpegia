@@ -217,6 +217,7 @@ export function StemSplitterStudio({
   const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
   const directGainRef = useRef<GainNode | null>(null);
+  const karaokeGainRef = useRef<GainNode | null>(null);
 
   // Stem gains and analysers refs
   const stemGainsRef = useRef<Record<string, GainNode>>({});
@@ -250,6 +251,95 @@ export function StemSplitterStudio({
   const hasActiveSolo = useMemo(() => stems.some((s) => s.isSolo), [stems]);
   const hasActiveMute = useMemo(() => stems.some((s) => s.isMuted), [stems]);
 
+  // Apply stem gains across both Neural buffers and Web Audio DSP
+  const applyStemGains = useCallback(
+    (currentStems: StemTrack[], currentMasterVolume: number) => {
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (masterGainRef.current) {
+        masterGainRef.current.gain.setValueAtTime(currentMasterVolume, now);
+      }
+
+      if (isNeuralMode) {
+        // True isolated Neural Multi-Track Playback (Zero Bleed)
+        currentStems.forEach((track) => {
+          const gainNode = neuralGainNodesRef.current[track.id];
+          if (!gainNode) return;
+
+          let effectiveGain = 0;
+          if (hasActiveSolo) {
+            effectiveGain = track.isSolo && !track.isMuted ? track.volume : 0;
+          } else {
+            // When muted: exactly 0.00 gain -> 0.00% vocal bleed, total silence
+            effectiveGain = track.isMuted ? 0 : track.volume;
+          }
+          gainNode.gain.setValueAtTime(effectiveGain, now);
+        });
+      } else {
+        // Instant Browser DSP Preview Mode (Center-Channel Vocal Cancellation)
+        const vocalTrack = currentStems.find((s) => s.id === "vocals");
+        const isVocalMuted = vocalTrack?.isMuted || (vocalTrack?.volume ?? 1) === 0;
+        const anyFilteringActive =
+          hasActiveSolo || hasActiveMute || currentStems.some((s) => s.volume < 0.95);
+
+        if (hasActiveSolo) {
+          // SOLO ACTIVE: Mute direct unadulterated track completely!
+          if (directGainRef.current) directGainRef.current.gain.setValueAtTime(0, now);
+          if (karaokeGainRef.current) karaokeGainRef.current.gain.setValueAtTime(0, now);
+
+          currentStems.forEach((track) => {
+            const gainNode = stemGainsRef.current[track.id];
+            if (!gainNode) return;
+            const boostVal = track.isSolo && !track.isMuted ? track.volume * 1.6 : 0;
+            gainNode.gain.setValueAtTime(boostVal, now);
+          });
+        } else if (isVocalMuted) {
+          // VOCALS MUTED: Engage Center-Channel Phase Inversion (L - R) + Mono Sub-Bass
+          if (directGainRef.current) directGainRef.current.gain.setValueAtTime(0, now);
+          // Karaoke bus passes pure destructive vocal cancellation
+          if (karaokeGainRef.current) karaokeGainRef.current.gain.setValueAtTime(1.2, now);
+          if (stemGainsRef.current.vocals) stemGainsRef.current.vocals.gain.setValueAtTime(0, now);
+
+          // Allow subtle boost/cut for other instruments
+          currentStems.forEach((track) => {
+            if (track.id === "vocals") return;
+            const gainNode = stemGainsRef.current[track.id];
+            if (!gainNode) return;
+            const boostGain = track.isMuted ? 0 : Math.max(0, (track.volume - 1.0) * 0.8);
+            gainNode.gain.setValueAtTime(boostGain, now);
+          });
+        } else if (!anyFilteringActive) {
+          // Pure unadulterated original audio
+          if (directGainRef.current) directGainRef.current.gain.setValueAtTime(1.0, now);
+          if (karaokeGainRef.current) karaokeGainRef.current.gain.setValueAtTime(0, now);
+          Object.keys(stemGainsRef.current).forEach((key) => {
+            stemGainsRef.current[key]?.gain.setValueAtTime(0, now);
+          });
+        } else {
+          // Vocal volume attenuated or instruments customized
+          const vocalVol = vocalTrack?.volume ?? 1.0;
+          if (directGainRef.current) directGainRef.current.gain.setValueAtTime(vocalVol, now);
+          if (karaokeGainRef.current)
+            karaokeGainRef.current.gain.setValueAtTime((1.0 - vocalVol) * 1.2, now);
+
+          currentStems.forEach((track) => {
+            const gainNode = stemGainsRef.current[track.id];
+            if (!gainNode) return;
+            const effectiveGain = track.isMuted
+              ? 0
+              : track.id === "vocals"
+              ? 0
+              : Math.max(0, (track.volume - 1.0) * 0.8);
+            gainNode.gain.setValueAtTime(effectiveGain, now);
+          });
+        }
+      }
+    },
+    [isNeuralMode, hasActiveSolo, hasActiveMute]
+  );
+
   // Initialize Web Audio DSP routing on audio element
   const initWebAudioRouting = useCallback(() => {
     if (!audioRef.current || sourceNodeRef.current) return;
@@ -259,8 +349,12 @@ export function StemSplitterStudio({
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
-      const ctx = new AudioCtx();
+      const ctx = audioCtxRef.current || new AudioCtx();
       audioCtxRef.current = ctx;
+
+      if (ctx.state === "suspended") {
+        ctx.resume().catch((err) => console.warn("AudioContext resume warning:", err));
+      }
 
       const source = ctx.createMediaElementSource(audioRef.current);
       sourceNodeRef.current = source;
@@ -277,6 +371,92 @@ export function StemSplitterStudio({
       source.connect(directGain);
       directGain.connect(masterGain);
       directGainRef.current = directGain;
+
+      // ==========================================================
+      // ADVANCED VOCAL REMOVER (Center-Channel Phase Inversion L - R)
+      // Cancels center lead vocals via destructive phase interference
+      // while keeping bass/kick mono (<150Hz) and wide stereo instruments!
+      // ==========================================================
+      const splitter = ctx.createChannelSplitter(2);
+      source.connect(splitter);
+
+      // 1. Mono Sub-Bass (< 150Hz) - Preserves kick drum and bass from phase cancellation
+      const bassL = ctx.createBiquadFilter();
+      bassL.type = "lowpass";
+      bassL.frequency.setValueAtTime(150, ctx.currentTime);
+      splitter.connect(bassL, 0);
+
+      const bassR = ctx.createBiquadFilter();
+      bassR.type = "lowpass";
+      bassR.frequency.setValueAtTime(150, ctx.currentTime);
+      splitter.connect(bassR, 1);
+
+      // 2. Mid/High Frequencies (> 150Hz) for vocal subtraction
+      const midHighL = ctx.createBiquadFilter();
+      midHighL.type = "highpass";
+      midHighL.frequency.setValueAtTime(150, ctx.currentTime);
+      splitter.connect(midHighL, 0);
+
+      const midHighR = ctx.createBiquadFilter();
+      midHighR.type = "highpass";
+      midHighR.frequency.setValueAtTime(150, ctx.currentTime);
+      splitter.connect(midHighR, 1);
+
+      // 3. Phase Inverter for Right Channel: gain = -1.0
+      const inverterR = ctx.createGain();
+      inverterR.gain.setValueAtTime(-1.0, ctx.currentTime);
+      midHighR.connect(inverterR);
+
+      // 4. Side Channel = L + (-R) = L - R (Center Lead Vocal cancels out!)
+      const sideChannel = ctx.createGain();
+      sideChannel.gain.setValueAtTime(1.0, ctx.currentTime);
+      midHighL.connect(sideChannel);
+      inverterR.connect(sideChannel);
+
+      // 5. Dual Deep Vocal Formant Notch Filters
+      // Upper formant / sibilance notch (-22dB at 2.4kHz, Q=1.2)
+      const vocalNotch = ctx.createBiquadFilter();
+      vocalNotch.type = "peaking";
+      vocalNotch.frequency.setValueAtTime(2400, ctx.currentTime);
+      vocalNotch.Q.setValueAtTime(1.2, ctx.currentTime);
+      vocalNotch.gain.setValueAtTime(-22, ctx.currentTime);
+      sideChannel.connect(vocalNotch);
+
+      // Lower formant / vocal fundamental body notch (-18dB at 1000Hz, Q=1.0)
+      const vocalNotchLow = ctx.createBiquadFilter();
+      vocalNotchLow.type = "peaking";
+      vocalNotchLow.frequency.setValueAtTime(1000, ctx.currentTime);
+      vocalNotchLow.Q.setValueAtTime(1.0, ctx.currentTime);
+      vocalNotchLow.gain.setValueAtTime(-18, ctx.currentTime);
+      vocalNotch.connect(vocalNotchLow);
+
+      // 6. Stereo Output Merger for Clean Backing Track (Vocal-Free Karaoke Bus)
+      const karaokeMerger = ctx.createChannelMerger(2);
+
+      const leftSum = ctx.createGain();
+      bassL.connect(leftSum);
+      vocalNotchLow.connect(leftSum);
+      leftSum.connect(karaokeMerger, 0, 0);
+
+      const sideInvertR = ctx.createGain();
+      sideInvertR.gain.setValueAtTime(-1.0, ctx.currentTime);
+      vocalNotchLow.connect(sideInvertR);
+
+      const rightSum = ctx.createGain();
+      bassR.connect(rightSum);
+      sideInvertR.connect(rightSum);
+      rightSum.connect(karaokeMerger, 0, 1);
+
+      // 7. Karaoke Gain Node
+      const karaokeGain = ctx.createGain();
+      karaokeGain.gain.setValueAtTime(0, ctx.currentTime);
+      karaokeMerger.connect(karaokeGain);
+      karaokeGain.connect(masterGain);
+      karaokeGainRef.current = karaokeGain;
+
+      // ==========================================================
+      // ISOLATED STEM CHANNELS (Center Vocal, Bass, Drums, Guitar, etc.)
+      // ==========================================================
 
       // 1. Bass Channel (Lowpass filter at 220Hz)
       const bassFilter = ctx.createBiquadFilter();
@@ -318,15 +498,28 @@ export function StemSplitterStudio({
       stemGainsRef.current.drums = drumsGain;
       stemAnalysersRef.current.drums = drumsAnalyser;
 
-      // 3. Vocals Channel (Bandpass 1200Hz - 3400Hz vocal presence)
+      // 3. Vocals Channel (Center Vocal Extractor: Center = (L + R) / 2)
+      const centerL = ctx.createGain();
+      centerL.gain.setValueAtTime(0.5, ctx.currentTime);
+      midHighL.connect(centerL);
+
+      const centerR = ctx.createGain();
+      centerR.gain.setValueAtTime(0.5, ctx.currentTime);
+      midHighR.connect(centerR);
+
+      const centerBus = ctx.createGain();
+      centerL.connect(centerBus);
+      centerR.connect(centerBus);
+
       const vocalsFilter = ctx.createBiquadFilter();
       vocalsFilter.type = "bandpass";
       vocalsFilter.frequency.setValueAtTime(2200, ctx.currentTime);
-      vocalsFilter.Q.setValueAtTime(1.1, ctx.currentTime);
+      vocalsFilter.Q.setValueAtTime(0.9, ctx.currentTime);
       const vocalsGain = ctx.createGain();
       const vocalsAnalyser = ctx.createAnalyser();
       vocalsAnalyser.fftSize = 256;
-      source.connect(vocalsFilter);
+
+      centerBus.connect(vocalsFilter);
       vocalsFilter.connect(vocalsAnalyser);
       vocalsFilter.connect(vocalsGain);
       vocalsGain.connect(masterGain);
@@ -378,14 +571,12 @@ export function StemSplitterStudio({
       stemGainsRef.current.other = otherGain;
       stemAnalysersRef.current.other = otherAnalyser;
 
-      // Initially set filtered stem gains to 0 because directGain is 1.0 (pure full mix)
-      Object.values(stemGainsRef.current).forEach((g) => {
-        g.gain.setValueAtTime(0, ctx.currentTime);
-      });
+      // Apply stem gains immediately so that any mute/solo/volume set prior to playback takes effect
+      applyStemGains(stems, masterVolume);
     } catch (err) {
       console.warn("Web Audio Routing notice:", err);
     }
-  }, [masterVolume]);
+  }, [masterVolume, stems, applyStemGains]);
 
   // Dedicated Gain and Analyser nodes for true isolated Neural stem playback
   const setupNeuralAudioNodes = useCallback(
@@ -422,65 +613,10 @@ export function StemSplitterStudio({
     [masterVolume]
   );
 
-  // Update stem gains whenever stems or volume changes
+  // Update stem gains whenever stems or masterVolume changes
   useEffect(() => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    const now = ctx.currentTime;
-
-    if (masterGainRef.current) {
-      masterGainRef.current.gain.setValueAtTime(masterVolume, now);
-    }
-
-    if (isNeuralMode) {
-      // Neural multi-track mixer mode (pure isolated buffers)
-      stems.forEach((track) => {
-        const gainNode = neuralGainNodesRef.current[track.id];
-        if (!gainNode) return;
-
-        let effectiveGain = 0;
-        if (hasActiveSolo) {
-          effectiveGain = track.isSolo && !track.isMuted ? track.volume : 0;
-        } else {
-          // When muted: exactly 0.00 gain -> 0.00% leakage, absolute silence
-          effectiveGain = track.isMuted ? 0 : track.volume;
-        }
-        gainNode.gain.setValueAtTime(effectiveGain, now);
-      });
-    } else {
-      // Instant DSP preview mode
-      const isVolumeModified = stems.some((s) => s.volume < 0.95);
-      const anyFilteringActive = hasActiveSolo || hasActiveMute || isVolumeModified;
-
-      // If pure full mix (no mute or solo active and all volumes ~1.0)
-      if (!anyFilteringActive) {
-        if (directGainRef.current) {
-          directGainRef.current.gain.setValueAtTime(1.0, now);
-        }
-        Object.keys(stemGainsRef.current).forEach((key) => {
-          stemGainsRef.current[key]?.gain.setValueAtTime(0, now);
-        });
-      } else {
-        // Engage DSP stem filter channels
-        if (directGainRef.current) {
-          directGainRef.current.gain.setValueAtTime(0, now);
-        }
-
-        stems.forEach((track) => {
-          const gainNode = stemGainsRef.current[track.id];
-          if (!gainNode) return;
-
-          let effectiveGain = 0;
-          if (hasActiveSolo) {
-            effectiveGain = track.isSolo && !track.isMuted ? track.volume * 1.5 : 0;
-          } else {
-            effectiveGain = track.isMuted ? 0 : track.volume * 1.25;
-          }
-          gainNode.gain.setValueAtTime(effectiveGain, now);
-        });
-      }
-    }
-  }, [stems, masterVolume, hasActiveSolo, hasActiveMute, isNeuralMode]);
+    applyStemGains(stems, masterVolume);
+  }, [stems, masterVolume, applyStemGains]);
 
   // 60fps VU Meter animation loop reading real audio frequencies
   useEffect(() => {
@@ -617,6 +753,13 @@ export function StemSplitterStudio({
     if (!sourceNodeRef.current) {
       initWebAudioRouting();
     }
+    if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
+      try {
+        await audioCtxRef.current.resume();
+      } catch (err) {
+        console.warn("AudioContext resume warning:", err);
+      }
+    }
 
     if (isPlaying) {
       audioRef.current.pause();
@@ -625,7 +768,8 @@ export function StemSplitterStudio({
       try {
         await audioRef.current.play();
         setIsPlaying(true);
-      } catch (err) {
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") return;
         console.warn("Audio play prevented:", err);
       }
     }
@@ -948,7 +1092,68 @@ export function StemSplitterStudio({
       const bufferSource = offlineCtx.createBufferSource();
       bufferSource.buffer = decodedBuffer;
 
-      if (targetStem === "guitar") {
+      if (targetStem === "karaoke" || targetStem === "Karaoke") {
+        // True Center-Channel Phase Cancellation Vocal Remover (L - R)
+        const splitter = offlineCtx.createChannelSplitter(2);
+        bufferSource.connect(splitter);
+
+        const bassL = offlineCtx.createBiquadFilter();
+        bassL.type = "lowpass";
+        bassL.frequency.setValueAtTime(150, 0);
+        splitter.connect(bassL, 0);
+
+        const bassR = offlineCtx.createBiquadFilter();
+        bassR.type = "lowpass";
+        bassR.frequency.setValueAtTime(150, 0);
+        splitter.connect(bassR, 1);
+
+        const midHighL = offlineCtx.createBiquadFilter();
+        midHighL.type = "highpass";
+        midHighL.frequency.setValueAtTime(150, 0);
+        splitter.connect(midHighL, 0);
+
+        const midHighR = offlineCtx.createBiquadFilter();
+        midHighR.type = "highpass";
+        midHighR.frequency.setValueAtTime(150, 0);
+        splitter.connect(midHighR, 1);
+
+        const invR = offlineCtx.createGain();
+        invR.gain.setValueAtTime(-1.0, 0);
+        midHighR.connect(invR);
+
+        const side = offlineCtx.createGain();
+        side.gain.setValueAtTime(1.0, 0);
+        midHighL.connect(side);
+        invR.connect(side);
+
+        const notch = offlineCtx.createBiquadFilter();
+        notch.type = "peaking";
+        notch.frequency.setValueAtTime(2400, 0);
+        notch.Q.setValueAtTime(1.2, 0);
+        notch.gain.setValueAtTime(-22, 0);
+        side.connect(notch);
+
+        const notchLow = offlineCtx.createBiquadFilter();
+        notchLow.type = "peaking";
+        notchLow.frequency.setValueAtTime(1000, 0);
+        notchLow.Q.setValueAtTime(1.0, 0);
+        notchLow.gain.setValueAtTime(-18, 0);
+        notch.connect(notchLow);
+
+        const outLeft = offlineCtx.createGain();
+        bassL.connect(outLeft);
+        notchLow.connect(outLeft);
+        outLeft.connect(offlineCtx.destination, 0, 0);
+
+        const sideInv = offlineCtx.createGain();
+        sideInv.gain.setValueAtTime(-1.0, 0);
+        notchLow.connect(sideInv);
+
+        const outRight = offlineCtx.createGain();
+        bassR.connect(outRight);
+        sideInv.connect(outRight);
+        outRight.connect(offlineCtx.destination, 0, 1);
+      } else if (targetStem === "guitar") {
         const filter = offlineCtx.createBiquadFilter();
         filter.type = "bandpass";
         filter.frequency.setValueAtTime(950, 0);
@@ -956,11 +1161,26 @@ export function StemSplitterStudio({
         bufferSource.connect(filter);
         filter.connect(offlineCtx.destination);
       } else if (targetStem === "vocals") {
+        const splitter = offlineCtx.createChannelSplitter(2);
+        bufferSource.connect(splitter);
+
+        const midL = offlineCtx.createGain();
+        midL.gain.setValueAtTime(0.5, 0);
+        splitter.connect(midL, 0);
+
+        const midR = offlineCtx.createGain();
+        midR.gain.setValueAtTime(0.5, 0);
+        splitter.connect(midR, 1);
+
+        const center = offlineCtx.createGain();
+        midL.connect(center);
+        midR.connect(center);
+
         const filter = offlineCtx.createBiquadFilter();
         filter.type = "bandpass";
         filter.frequency.setValueAtTime(2200, 0);
-        filter.Q.setValueAtTime(1.1, 0);
-        bufferSource.connect(filter);
+        filter.Q.setValueAtTime(0.9, 0);
+        center.connect(filter);
         filter.connect(offlineCtx.destination);
       } else if (targetStem === "bass") {
         const filter = offlineCtx.createBiquadFilter();
@@ -1241,7 +1461,7 @@ export function StemSplitterStudio({
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-zinc-300 flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
-                Mempersiapkan bus DSP multi-track {selectedModel === "htdemucs_6s" ? "HTDemucs 6s" : "Mel-Band Roformer"}...
+                Menyiapkan audio player &amp; DSP Vocal Remover... Siap diputar!
               </span>
               <span className="text-amber-400 font-semibold">{processProgress}%</span>
             </div>
@@ -1520,10 +1740,15 @@ export function StemSplitterStudio({
                   </div>
 
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-mono font-semibold text-zinc-200 truncate">
                         {track.name}
                       </span>
+                      {track.id === "vocals" && track.isMuted && (
+                        <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-mono text-emerald-400 font-medium">
+                          {isNeuralMode ? "✨ 0.00% Vocal Bleed" : "🔇 Phase Cancel (L - R) Aktif"}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[10px] font-mono text-zinc-500 flex items-center gap-1">
                       <span>ID: {track.id}</span>
@@ -1531,6 +1756,8 @@ export function StemSplitterStudio({
                       <span style={{ color: track.accentHex }}>
                         {isNeuralMode
                           ? "Meta AI HTDemucs WAV"
+                          : track.id === "vocals"
+                          ? "Center Vocal Phase Extractor"
                           : track.id === "guitar"
                           ? "Guitar Band DSP"
                           : "Channel Stem"}

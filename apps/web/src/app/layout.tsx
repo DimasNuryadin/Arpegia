@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { StudioProvider } from "../context/StudioContext";
+import { AppShell } from "../components/AppShell";
 
 const geistSans = Geist({
   variable: "--font-sans",
@@ -47,8 +49,10 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#090b10] text-slate-100 selection:bg-amber-500/30 selection:text-amber-200 antialiased overscroll-y-none">
-        {children}
+      <body className="h-full bg-[#090b10] text-slate-100 selection:bg-amber-500/30 selection:text-amber-200 antialiased overscroll-none overflow-hidden">
+        <StudioProvider>
+          <AppShell>{children}</AppShell>
+        </StudioProvider>
       </body>
     </html>
   );

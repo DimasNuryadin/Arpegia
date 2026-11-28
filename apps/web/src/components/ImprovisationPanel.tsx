@@ -12,8 +12,8 @@ import { ImprovisationData, ChordData } from "../types";
 import { guitarSynth } from "../lib/synth";
 
 interface ImprovisationPanelProps {
-  improvisations: ImprovisationData[];
-  activeChord: ChordData | null;
+  improvisations?: ImprovisationData[];
+  activeChord?: ChordData | null;
   onSelectVoicingForDiagram?: (chordName: string) => void;
 }
 
@@ -26,8 +26,8 @@ const STYLES: { key: string; label: string; color: string }[] = [
 ];
 
 export function ImprovisationPanel({
-  improvisations,
-  activeChord,
+  improvisations = [],
+  activeChord = null,
   onSelectVoicingForDiagram,
 }: ImprovisationPanelProps) {
   const [selectedStyle, setSelectedStyle] = useState<string>("ALL");
@@ -36,7 +36,8 @@ export function ImprovisationPanel({
 
   // Filter improvisations by style and optionally active chord
   const filteredImprovisations = useMemo(() => {
-    return improvisations.filter((item) => {
+    const list = improvisations || [];
+    return list.filter((item) => {
       const matchStyle =
         selectedStyle === "ALL" ||
         item.style.toLowerCase() === selectedStyle.toLowerCase();

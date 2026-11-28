@@ -21,9 +21,10 @@ import {
   Music4,
   Flame,
   Volume1,
+  SlidersHorizontal,
 } from "lucide-react";
 import { ChordData } from "../types";
-import { guitarSynth } from "../lib/synth";
+import { guitarSynth, DEFAULT_GUITAR_VOLUME } from "../lib/synth";
 
 interface AudioPlayerTimelineProps {
   chords: ChordData[];
@@ -50,16 +51,26 @@ export function AudioPlayerTimeline({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [volume, setVolume] = useState(1.0);
+  const [volume, setVolume] = useState(0.5); // Default to 50% so background song does not overpower generated chords!
   const [isMuted, setIsMuted] = useState(false);
+  const [guitarVolume, setGuitarVolume] = useState<number>(() => {
+    return typeof guitarSynth?.getGuitarVolume === "function"
+      ? guitarSynth.getGuitarVolume()
+      : DEFAULT_GUITAR_VOLUME;
+  });
   const [synthAuditionEnabled, setSynthAuditionEnabled] = useState(true);
 
-  // Sync volume to audio element
+  // Sync music track volume to HTML audio element
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : volume;
     }
   }, [volume, isMuted]);
+
+  // Sync guitar chord synth volume to Web Audio engine
+  useEffect(() => {
+    guitarSynth?.setGuitarVolume?.(synthAuditionEnabled ? guitarVolume : 0);
+  }, [guitarVolume, synthAuditionEnabled]);
 
   // Timeline UI state
   const [followPlayhead, setFollowPlayhead] = useState(true);
@@ -67,6 +78,7 @@ export function AudioPlayerTimeline({
 
   // References
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playPromiseRef = useRef<Promise<void> | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const lastSynthChordRef = useRef<string | null>(null);
@@ -190,20 +202,51 @@ export function AudioPlayerTimeline({
     });
   }, [currentTime, followPlayhead, pixelsPerSecond]);
 
+  // Safe playback controls that gracefully handle AbortError when play is interrupted by pause/scrub
+  const safePlay = useCallback(async () => {
+    if (!audioRef.current || !audioUrl) return;
+    try {
+      setIsPlaying(true);
+      const promise = audioRef.current.play();
+      playPromiseRef.current = promise;
+      await promise;
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        // Expected when play is interrupted by rapid pause or scrub; ignore silently
+        return;
+      }
+      console.warn("Audio playback error:", err);
+      setIsPlaying(false);
+    } finally {
+      playPromiseRef.current = null;
+    }
+  }, [audioUrl]);
+
+  const safePause = useCallback(async () => {
+    if (!audioRef.current) return;
+    if (playPromiseRef.current) {
+      try {
+        await playPromiseRef.current;
+      } catch {
+        // Ignored
+      }
+    }
+    audioRef.current.pause();
+    setIsPlaying(false);
+  }, []);
+
   // Play / Pause toggle
   const togglePlay = useCallback(() => {
     if (audioRef.current && audioUrl) {
-      if (isPlaying) {
-        audioRef.current.pause();
-        setIsPlaying(false);
+      if (!audioRef.current.paused) {
+        safePause();
       } else {
-        audioRef.current.play().catch(console.error);
-        setIsPlaying(true);
+        safePlay();
       }
     } else {
       setIsPlaying((prev) => !prev);
     }
-  }, [isPlaying, audioUrl]);
+  }, [audioUrl, safePause, safePlay]);
 
   // Keyboard shortcut: Spacebar to toggle playback
   useEffect(() => {
@@ -375,26 +418,8 @@ export function AudioPlayerTimeline({
           </div>
         </div>
 
-        {/* Secondary controls: Synth Sound, Speed, Follow, Volume, Zoom */}
+        {/* Secondary controls: Speed, Follow Playhead, Zoom */}
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
-          {/* Synth Audition Toggle */}
-          <button
-            onClick={() => setSynthAuditionEnabled(!synthAuditionEnabled)}
-            title={
-              synthAuditionEnabled
-                ? "Tone Synth Enabled: Click to mute guitar chord synth"
-                : "Tone Synth Muted: Click to enable guitar chord synth"
-            }
-            className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-              synthAuditionEnabled
-                ? "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
-                : "bg-slate-800 text-slate-500 border-slate-700"
-            }`}
-          >
-            <Volume1 className="w-3.5 h-3.5" />
-            <span className="inline">Synth</span>
-          </button>
-
           {/* Follow Playhead Toggle */}
           <button
             onClick={() => setFollowPlayhead(!followPlayhead)}
@@ -446,23 +471,35 @@ export function AudioPlayerTimeline({
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </div>
+        </div>
+      </div>
 
-          {/* Volume slider on larger screens */}
-          <div className="hidden sm:flex items-center gap-1.5 bg-slate-800/80 border border-slate-700 rounded-lg px-2 py-1">
+      {/* Audio Balance Mixer: Music Backing Track vs Generated Guitar Chord Synth */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-zinc-950/80 border border-white/[0.08] rounded-xl px-3.5 py-2.5 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
+          {/* 1. Music Track Volume */}
+          <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => {
                 const nextMute = !isMuted;
                 setIsMuted(nextMute);
                 if (audioRef.current) audioRef.current.muted = nextMute;
               }}
-              className="text-slate-400 hover:text-white cursor-pointer"
+              title={isMuted ? "Unmute Musik" : "Mute Musik"}
+              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                isMuted
+                  ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                  : "bg-zinc-800/80 text-zinc-300 border-white/[0.06] hover:text-white"
+              }`}
             >
               {isMuted || volume === 0 ? (
                 <VolumeX className="w-3.5 h-3.5 text-rose-400" />
               ) : (
-                <Volume2 className="w-3.5 h-3.5" />
+                <Music4 className="w-3.5 h-3.5 text-sky-400" />
               )}
             </button>
+            <span className="text-zinc-400 font-medium">Musik:</span>
             <input
               type="range"
               min="0"
@@ -478,9 +515,110 @@ export function AudioPlayerTimeline({
                   audioRef.current.muted = false;
                 }
               }}
-              className="w-16 h-1 bg-slate-700 accent-amber-500 rounded-lg cursor-pointer"
+              className="w-20 sm:w-28 h-1.5 bg-zinc-800 accent-sky-400 rounded-lg cursor-pointer"
+              title={`Volume Musik: ${isMuted ? "0%" : `${Math.round(volume * 100)}%`}`}
             />
+            <span className="text-[11px] text-sky-400 font-bold min-w-[34px]">
+              {isMuted ? "0%" : `${Math.round(volume * 100)}%`}
+            </span>
           </div>
+
+          <div className="h-4 w-px bg-white/[0.1] hidden sm:block" />
+
+          {/* 2. Guitar Chord Synth Volume (Boostable up to 200%) */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSynthAuditionEnabled(!synthAuditionEnabled)}
+              title={
+                synthAuditionEnabled
+                  ? "Chord Synth Aktif: Klik untuk mute suara chord gitar"
+                  : "Chord Synth Mute: Klik untuk aktifkan suara chord gitar"
+              }
+              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                synthAuditionEnabled
+                  ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  : "bg-zinc-800 text-zinc-500 border-white/[0.06]"
+              }`}
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-zinc-400 font-medium">Chord Gitar:</span>
+            <input
+              type="range"
+              min="0"
+              max="2.0"
+              step="0.05"
+              value={synthAuditionEnabled ? guitarVolume : 0}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                setGuitarVolume(val);
+                setSynthAuditionEnabled(true);
+                guitarSynth?.setGuitarVolume?.(val);
+              }}
+              className="w-20 sm:w-28 h-1.5 bg-zinc-800 accent-amber-400 rounded-lg cursor-pointer"
+              title={`Volume Chord Gitar: ${!synthAuditionEnabled ? "OFF" : `${Math.round(guitarVolume * 100)}%`}`}
+            />
+            <span className="text-[11px] text-amber-400 font-bold min-w-[38px]">
+              {!synthAuditionEnabled ? "OFF" : `${Math.round(guitarVolume * 100)}%`}
+            </span>
+          </div>
+        </div>
+
+        {/* Quick Balance Presets */}
+        <div className="flex items-center gap-1.5 text-[11px] font-mono">
+          <span className="text-zinc-500 mr-1 hidden md:inline">Balance:</span>
+          <button
+            type="button"
+            onClick={() => {
+              setVolume(0);
+              setIsMuted(true);
+              setGuitarVolume(1.5);
+              setSynthAuditionEnabled(true);
+              guitarSynth?.setGuitarVolume?.(1.5);
+              if (audioRef.current) audioRef.current.muted = true;
+            }}
+            className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 hover:text-white transition-all cursor-pointer"
+            title="Mute musik asli, dengarkan 100% chord gitar yang dihasilkan AI"
+          >
+            Solo Chord
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setVolume(0.25);
+              setIsMuted(false);
+              setGuitarVolume(1.4);
+              setSynthAuditionEnabled(true);
+              guitarSynth?.setGuitarVolume?.(1.4);
+              if (audioRef.current) {
+                audioRef.current.volume = 0.25;
+                audioRef.current.muted = false;
+              }
+            }}
+            className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 hover:text-white transition-all cursor-pointer"
+            title="Musik pelan (25%), chord gitar dominan (140%)"
+          >
+            Chord Focus
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setVolume(0.5);
+              setIsMuted(false);
+              setGuitarVolume(1.25);
+              setSynthAuditionEnabled(true);
+              guitarSynth?.setGuitarVolume?.(1.25);
+              if (audioRef.current) {
+                audioRef.current.volume = 0.5;
+                audioRef.current.muted = false;
+              }
+            }}
+            className="px-2 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 hover:text-white transition-all cursor-pointer"
+            title="Seimbang (Musik 50%, Chord Gitar 125%)"
+          >
+            Balanced
+          </button>
         </div>
       </div>
 

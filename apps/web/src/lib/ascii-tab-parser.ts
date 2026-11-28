@@ -55,6 +55,7 @@ export function parseAsciiTab(
     timeSignature?: string;
     tuning?: string[];
     capo?: number;
+    title?: string;
   } = {}
 ): ParsedTabResult {
   const bpm = options.bpm || 120;
@@ -207,7 +208,7 @@ export function parseAsciiTab(
             );
 
             const voice = stringNum >= 4 ? "bass" : stringNum <= 2 ? "melody" : "harmony";
-            const noteId = `m${measureIdx}_s${stringNum}_c${col}_${Math.random().toString(36).substring(2, 6)}`;
+            const noteId = `m${measureIdx}_s${stringNum}_c${col}_f${fretVal}`;
 
             const tabNote: TabNote = {
               id: noteId,
@@ -237,7 +238,12 @@ export function parseAsciiTab(
     }
   }
 
-  const alphaTex = generateAlphaTexFromMeasures(measures, bpm, timeSignature);
+  const alphaTex = generateAlphaTexFromMeasures(
+    measures,
+    bpm,
+    timeSignature,
+    options.title
+  );
   const difficulty: DifficultyLevel = allNotes.length > 40 ? "Intermediate" : "Beginner";
 
   const tablature: TablatureData = {
@@ -261,15 +267,23 @@ export function parseAsciiTab(
 function generateAlphaTexFromMeasures(
   measures: TabMeasure[],
   bpm: number,
-  timeSignature: string
+  timeSignature: string,
+  title?: string
 ): string {
   // AlphaTex requires space-separated time signature ("\ts 4 4" instead of "\ts 4/4")
   const formattedTs = (timeSignature || "4/4").replace("/", " ").trim();
-  const parts: string[] = [
+  const parts: string[] = [];
+
+  if (title && title.trim().length > 0) {
+    const escapedTitle = title.replace(/"/g, '\\"').trim();
+    parts.push(`\\title "${escapedTitle}"`);
+  }
+
+  parts.push(
     `\\tempo ${Math.round(bpm || 120)}`,
     `\\ts ${formattedTs}`,
-    ".",
-  ];
+    "."
+  );
 
   for (const m of measures) {
     if (m.notes.length === 0) {

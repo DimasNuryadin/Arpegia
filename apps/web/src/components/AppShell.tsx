@@ -1,0 +1,188 @@
+"use client";
+
+import React, { useState } from "react";
+import { usePathname } from "next/navigation";
+import { Sidebar } from "./Sidebar";
+import { useStudio } from "../context/StudioContext";
+import {
+  Menu,
+  X,
+  Sparkles,
+  Upload,
+  Cpu,
+  Radio,
+  FileAudio,
+  Sliders,
+  Music2,
+  Mic,
+  Layers,
+  BookOpen,
+} from "lucide-react";
+import Link from "next/link";
+
+const ROUTE_META: Record<
+  string,
+  { title: string; category: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  "/": {
+    title: "AI Transcribe & Chord Recognition",
+    category: "Studio Engine",
+    icon: FileAudio,
+  },
+  "/transcribe": {
+    title: "AI Transcribe & Chord Recognition",
+    category: "Studio Engine",
+    icon: FileAudio,
+  },
+  "/splitter": {
+    title: "AI Stem Splitter (Meta HTDemucs 6s)",
+    category: "Studio Engine",
+    icon: Sliders,
+  },
+  "/tab-score": {
+    title: "Tab & Score Studio (AlphaTab + GPX)",
+    category: "Studio Engine",
+    icon: Music2,
+  },
+  "/tuner": {
+    title: "Live Guitar Tuner & Mic Recognition",
+    category: "Studio Engine",
+    icon: Mic,
+  },
+  "/arrangements": {
+    title: "Fingerstyle Arrangement Studio",
+    category: "Arrange & Explore",
+    icon: Layers,
+  },
+  "/chords": {
+    title: "Chord Voicings & Fretboard Intelligence",
+    category: "Arrange & Explore",
+    icon: BookOpen,
+  },
+};
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const pathname = usePathname();
+  const { statusNotice, setStatusNotice, mockMode, analysisData, setShowUploadZone } =
+    useStudio();
+
+  const currentRouteMeta =
+    ROUTE_META[pathname] || {
+      title: "Arpegia Guitar Platform",
+      category: "Studio",
+      icon: Sparkles,
+    };
+  const RouteIcon = currentRouteMeta.icon;
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100 font-sans">
+      {/* 1. Left Sidebar Navigation */}
+      <Sidebar
+        isMobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      {/* 2. Main Application Body Area */}
+      <div id="studio-shell-body" className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+        {/* Top Header Bar */}
+        <header className="h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 border-b border-white/[0.08] bg-zinc-950/80 backdrop-blur-md flex-shrink-0 z-30">
+          {/* Left: Mobile hamburger & Breadcrumb Title */}
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Mobile Hamburger Button */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="md:hidden flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-zinc-900 text-zinc-300 hover:text-zinc-100 active:scale-95 cursor-pointer"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+
+            {/* Breadcrumb / Page Title */}
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="hidden sm:flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 border border-white/[0.08] text-amber-400">
+                <RouteIcon className="w-3.5 h-3.5" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider hidden xs:block">
+                  {currentRouteMeta.category}
+                </span>
+                <h1 className="text-xs sm:text-sm font-semibold font-mono tracking-tight text-zinc-100 truncate">
+                  {currentRouteMeta.title}
+                </h1>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Header Quick Controls */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Active Track Pill */}
+            {analysisData?.metadata?.filename && (
+              <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/[0.06] bg-zinc-900/60 text-xs font-mono text-zinc-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-zinc-500 text-[11px]">Track:</span>
+                <span className="text-zinc-200 font-medium max-w-[140px] truncate" title={analysisData.metadata.filename}>
+                  {analysisData.metadata.filename}
+                </span>
+              </div>
+            )}
+
+            {/* Quick Upload Action if on /transcribe */}
+            {(pathname === "/" || pathname === "/transcribe") && (
+              <button
+                type="button"
+                onClick={() => setShowUploadZone(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 text-xs font-mono font-medium text-amber-300 active:scale-95 transition cursor-pointer"
+              >
+                <Upload className="w-3 h-3" />
+                <span className="hidden sm:inline">New Audio</span>
+              </button>
+            )}
+
+            {/* Live Backend Connection Indicator */}
+            <div
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono ${
+                mockMode
+                  ? "bg-amber-500/10 border-amber-500/25 text-amber-300"
+                  : "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+              }`}
+              title={
+                mockMode
+                  ? "Mock Simulation Engine Active"
+                  : "Live FastAPI Backend (localhost:8000)"
+              }
+            >
+              <Radio className="w-3 h-3 animate-pulse" />
+              <span className="hidden sm:inline">
+                {mockMode ? "Mock Mode" : "FastAPI Live"}
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* Global Feedback Banner */}
+        {statusNotice && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-amber-500/20 bg-amber-500/10 text-xs font-mono text-amber-200 animate-in fade-in duration-150 flex-shrink-0">
+            <div className="flex items-center gap-2 truncate">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+              <span className="truncate">{statusNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusNotice(null)}
+              className="text-amber-400/80 hover:text-white cursor-pointer px-1.5 py-0.5 text-xs font-bold leading-none rounded hover:bg-amber-500/20"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* 3. Main Content View Container (Scrollable) */}
+        <main className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 overscroll-contain">
+          <div className="max-w-7xl mx-auto space-y-5">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+}

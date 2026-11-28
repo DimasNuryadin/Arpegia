@@ -137,47 +137,77 @@ select,
   color: #f4f4f5 !important;
 }
 
-/* Ensure SVG text, fret numbers, and glyphs render crisp white/zinc in dark mode */
+/* Ensure SVG text, fret numbers, and glyphs render clean, crisp, and beautifully engraved */
+.at-surface {
+  position: relative !important;
+  z-index: 10 !important;
+}
+
 .at-surface svg text,
 .alphaTab svg text {
   fill: #f4f4f5 !important;
-  font-family: inherit;
+}
+
+/* Cursors wrapper sits BEHIND the fret numbers and notation text (z-index: 5) */
+.at-cursors {
+  position: absolute !important;
+  z-index: 5 !important;
+  pointer-events: none !important;
 }
 
 /* Bar cursor (Songsterr-style soft measure highlight) */
 .at-cursor-bar {
   background: rgba(245, 158, 11, 0.12) !important;
-  border-left: 2px solid rgba(245, 158, 11, 0.5) !important;
-  border-right: 2px solid rgba(245, 158, 11, 0.5) !important;
-  border-radius: 4px;
-  pointer-events: none;
-  z-index: 10;
-  transition: all 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  border-left: 2px solid rgba(245, 158, 11, 0.6) !important;
+  border-right: 2px solid rgba(245, 158, 11, 0.6) !important;
+  border-radius: 4px !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
 }
 
-/* Beat cursor (Songsterr-style glowing moving playhead line) */
+/* Hide default scaled 100x alphaTab beat cursor to prevent 0.05px subpixel flicker */
 .at-cursor-beat {
-  background: #f59e0b !important;
-  width: 3px !important;
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.9), 0 0 20px rgba(245, 158, 11, 0.5) !important;
-  border-radius: 2px;
-  pointer-events: none;
-  z-index: 25;
-  transform: translateZ(0);
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
-/* Songsterr top circular playhead handle */
-.at-cursor-beat::before {
-  content: "";
+/* Arpegia Custom DAW Playhead: 2px slim crisp beam behind numbers, with needle top & pin bottom */
+.arpegia-beat-cursor {
   position: absolute;
-  top: -5px;
+  width: 2px;
+  background: #f59e0b;
+  box-shadow: 0 0 6px #f59e0b, 0 0 2px rgba(255, 255, 255, 0.9);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 5;
+  transform: translateX(-50%);
+  will-change: left;
+}
+
+.arpegia-cursor-needle {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 8px;
+  height: 8px;
+  background: #fbbf24;
+  border-radius: 1.5px;
+  box-shadow: 0 0 6px #f59e0b, 0 0 2px #ffffff;
+}
+
+.arpegia-cursor-pin {
+  position: absolute;
+  bottom: -4px;
   left: 50%;
   transform: translateX(-50%);
-  width: 10px;
-  height: 10px;
-  background: #fbbf24;
+  width: 6px;
+  height: 6px;
+  background: #f59e0b;
   border-radius: 50%;
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.9);
+  box-shadow: 0 0 5px #f59e0b;
 }
 
 /* Selection and element highlighting */

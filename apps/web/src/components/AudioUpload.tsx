@@ -39,7 +39,7 @@ export function AudioUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // When pipeline is running, replace generic loader with studio-grade 5-stage progress tracker
-  if (uploadState.isUploading) {
+  if (uploadState?.isUploading) {
     return (
       <div className="w-full">
         <PipelineProgressTracker
