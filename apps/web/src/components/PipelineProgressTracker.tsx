@@ -13,9 +13,9 @@ import {
   AlertCircle,
   Timer,
   Wifi,
-  Sparkles,
   ArrowRight,
   RefreshCw,
+  Cpu,
 } from "lucide-react";
 import {
   JobProgressEvent,
@@ -51,7 +51,6 @@ export function PipelineProgressTracker({
   onCancel,
   className = "",
 }: PipelineProgressTrackerProps) {
-  // Elapsed timer state (counts in 100ms intervals)
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [startTime] = useState<number>(() => Date.now());
 
@@ -63,7 +62,6 @@ export function PipelineProgressTracker({
     return () => clearInterval(interval);
   }, [isCompleted, isError, startTime]);
 
-  // Format elapsed time as mm:ss.s
   const formattedTimer = useMemo(() => {
     const totalSeconds = elapsedMs / 1000;
     const minutes = Math.floor(totalSeconds / 60);
@@ -72,14 +70,12 @@ export function PipelineProgressTracker({
     return `${minutes > 0 ? `${minutes}:` : ""}${padSec}s`;
   }, [elapsedMs]);
 
-  // Computed overall percent
   const percent = isCompleted
     ? 100
     : typeof progressEvent?.overall_percent === "number"
     ? Math.min(100, Math.max(0, progressEvent.overall_percent))
     : Math.min(100, Math.max(0, overallPercent));
 
-  // Merge canonical steps with incoming progressEvent.steps
   const displaySteps = useMemo<PipelineStepInfo[]>(() => {
     const eventStepsMap = new Map<string, PipelineStepInfo>();
     if (progressEvent?.steps && Array.isArray(progressEvent.steps)) {
@@ -90,20 +86,13 @@ export function PipelineProgressTracker({
 
     return CANONICAL_PIPELINE_STAGES.map((canonical, idx) => {
       const match = eventStepsMap.get(canonical.stage);
-      if (match) {
-        return match;
-      }
+      if (match) return match;
 
-      // Infer fallback status based on current overall percent
       let status: StageStatus = "pending";
       let stepProgress = 0;
       let detail: string | null = null;
 
-      if (isCompleted) {
-        status = "completed";
-        stepProgress = 100;
-        detail = canonical.description;
-      } else if (percent >= canonical.milestonePercent) {
+      if (isCompleted || percent >= canonical.milestonePercent) {
         status = "completed";
         stepProgress = 100;
         detail = canonical.description;
@@ -117,7 +106,7 @@ export function PipelineProgressTracker({
               (canonical.milestonePercent - prevMilestone)) *
               100
           );
-          detail = `Running ${canonical.shortLabel}...`;
+          detail = `Running ${canonical.shortLabel}…`;
         }
       }
 
@@ -131,168 +120,133 @@ export function PipelineProgressTracker({
     });
   }, [progressEvent, percent, isCompleted]);
 
-  // Get stage-specific icon
   const getStageIcon = (stage: PipelineStage) => {
     switch (stage) {
       case "separating_stems":
-        return <Layers className="w-4 h-4" />;
+        return <Layers className="w-4 h-4" aria-hidden="true" />;
       case "detecting_key_tempo":
-        return <Activity className="w-4 h-4" />;
+        return <Activity className="w-4 h-4" aria-hidden="true" />;
       case "detecting_chords":
-        return <Music className="w-4 h-4" />;
+        return <Music className="w-4 h-4" aria-hidden="true" />;
       case "transcribing_tablature":
-        return <FileText className="w-4 h-4" />;
+        return <FileText className="w-4 h-4" aria-hidden="true" />;
       case "generating_arrangement":
-        return <Wand2 className="w-4 h-4" />;
+        return <Wand2 className="w-4 h-4" aria-hidden="true" />;
       default:
-        return <Sparkles className="w-4 h-4" />;
+        return <Cpu className="w-4 h-4" aria-hidden="true" />;
     }
   };
 
-  // Status badge renderer
   const renderStatusBadge = (status: StageStatus) => {
     switch (status) {
       case "completed":
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            <CheckCircle2 className="w-3 h-3" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-600/25">
+            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
             Done
           </span>
         );
       case "in_progress":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
-            <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
-            Processing
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-600/30">
+            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+            Running
           </span>
         );
       case "failed":
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-rose-500/20 text-rose-300 border border-rose-500/40">
-            <AlertCircle className="w-3 h-3 text-rose-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-600/30">
+            <AlertCircle className="w-3 h-3" aria-hidden="true" />
             Failed
           </span>
         );
       case "skipped":
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-800 text-slate-400 border border-slate-700">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono bg-elevated text-ink-muted border border-border-subtle">
             Skipped
           </span>
         );
       case "pending":
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-800/80 text-slate-400 border border-slate-700/60">
-            <Clock className="w-2.5 h-2.5" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono bg-elevated text-ink-muted border border-border-subtle">
+            <Clock className="w-2.5 h-2.5" aria-hidden="true" />
             Pending
           </span>
         );
     }
   };
 
-  // Active message text
   const headlineMessage =
     errorMessage ||
     currentMessage ||
     progressEvent?.message ||
     (isCompleted
-      ? "AI Analysis and Tablature Synthesis Complete!"
-      : "Analyzing audio signals through 5-stage neural pipeline...");
+      ? "Audio analysis and tablature synthesis complete."
+      : "Processing audio through 5-stage transcription pipeline…");
 
   return (
-    <div
-      className={`relative w-full rounded-2xl border border-slate-700/70 bg-gradient-to-b from-slate-900/90 via-slate-900/80 to-slate-950/90 shadow-2xl backdrop-blur-md overflow-hidden ${className}`}
-    >
-      {/* Ambient background glows */}
-      <div className="absolute -top-20 -left-20 w-60 h-60 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-20 -right-20 w-60 h-60 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-
+    <div className={`studio-card w-full rounded-xl overflow-hidden ${className}`}>
       {/* Header Bar */}
-      <div className="relative px-6 py-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="relative flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500/20 to-indigo-500/20 border border-amber-500/30 text-amber-400">
+      <div className="px-4 sm:px-5 py-3.5 border-b border-border-subtle flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-elevated border border-border-subtle flex-shrink-0">
             {isCompleted ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             ) : isError ? (
-              <AlertCircle className="w-5 h-5 text-rose-400" />
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
             ) : (
-              <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
-            )}
-            {!isCompleted && !isError && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
-              </span>
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             )}
           </div>
 
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-white tracking-wide">
-                Arpegia AI Pipeline Progress Tracker
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold tracking-tight text-ink-primary">
+                Audio Analysis Pipeline
               </h2>
               {fileName && (
-                <span className="text-xs font-mono text-slate-400 max-w-[220px] truncate">
-                  ({fileName})
+                <span className="text-xs font-mono text-ink-muted max-w-[220px] truncate">
+                  {fileName}
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-400 font-mono flex items-center gap-1.5 mt-0.5">
-              <span>Stage-by-Stage Neural Inference</span>
-              <span className="text-slate-600">•</span>
-              <span className="text-amber-400/90">{headlineMessage}</span>
+            <p className="text-xs text-ink-secondary font-mono truncate mt-0.5">
+              {headlineMessage}
             </p>
           </div>
         </div>
 
-        {/* Right Info: Transport Badge & Elapsed Timer */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Dual-Transport Mode Indicator */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/70 border border-slate-700/60 text-xs font-mono">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-inset border border-border-subtle text-xs font-mono text-ink-secondary">
             {transport === "websocket" ? (
               <>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
-                <Wifi className="w-3 h-3 text-emerald-400" />
-                <span className="text-emerald-300 font-medium">
-                  WebSocket Stream
-                </span>
+                <Wifi className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <span>WebSocket</span>
               </>
             ) : transport === "polling" ? (
               <>
-                <RefreshCw className="w-3 h-3 text-amber-400 animate-spin" />
-                <span className="text-amber-300 font-medium">
-                  HTTP Polling (800ms)
-                </span>
-              </>
-            ) : transport === "sync" ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-blue-400" />
-                <span className="text-blue-300 font-medium">Synchronous</span>
+                <RefreshCw className="w-3 h-3 text-amber-600 dark:text-amber-400 animate-spin" aria-hidden="true" />
+                <span>HTTP Polling</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-3 h-3 text-purple-400" />
-                <span className="text-purple-300 font-medium">
-                  Studio Simulation
-                </span>
+                <Cpu className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                <span>Simulation</span>
               </>
             )}
           </div>
 
-          {/* Elapsed Timer Counter */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/70 border border-slate-700/60 text-xs font-mono text-slate-300">
-            <Timer className="w-3.5 h-3.5 text-slate-400" />
-            <span className="text-amber-400 font-semibold">{formattedTimer}</span>
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-inset border border-border-subtle text-xs font-mono tabular-nums text-ink-primary">
+            <Timer className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+            <span>{formattedTimer}</span>
           </div>
 
           {onCancel && !isCompleted && !isError && (
             <button
               type="button"
               onClick={onCancel}
-              className="px-2.5 py-1 text-xs font-mono rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors"
+              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/25 transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -300,34 +254,29 @@ export function PipelineProgressTracker({
         </div>
       </div>
 
-      {/* Main Overall Progress Bar */}
-      <div className="px-6 pt-5 pb-3">
+      {/* Overall Progress Bar */}
+      <div className="px-4 sm:px-5 pt-4 pb-2">
         <div className="flex items-center justify-between text-xs font-mono mb-2">
-          <div className="flex items-center gap-2">
-            <span className="text-slate-300 font-medium">Overall Progress</span>
-            <span className="text-slate-500">•</span>
-            <span className="text-slate-400">
-              {percent === 100
-                ? "5 of 5 stages complete"
-                : `${displaySteps.filter((s) => s.status === "completed").length} of 5 completed`}
-            </span>
-          </div>
-          <span className="text-base font-bold font-mono text-amber-400">
+          <span className="text-ink-secondary">
+            {percent === 100
+              ? "5 of 5 stages complete"
+              : `${displaySteps.filter((s) => s.status === "completed").length} of 5 stages complete`}
+          </span>
+          <span className="text-sm font-bold tabular-nums text-ink-primary">
             {percent}%
           </span>
         </div>
 
-        {/* Progress Bar Container */}
-        <div className="w-full h-3 bg-slate-800/90 rounded-full overflow-hidden p-0.5 border border-slate-700/80 shadow-inner">
+        <div className="w-full h-2 bg-elevated rounded-full overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-500 rounded-full transition-all duration-500 ease-out shadow-sm"
+            className="h-full bg-emerald-500 rounded-full transition-[width] duration-300 ease-out"
             style={{ width: `${percent}%` }}
           />
         </div>
       </div>
 
-      {/* 5-Stage Step-by-Step Stepper Cards Grid */}
-      <div className="px-6 py-4">
+      {/* 5-Stage Stepper Grid */}
+      <div className="p-4 sm:p-5">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           {displaySteps.map((step, index) => {
             const canonical = CANONICAL_PIPELINE_STAGES[index];
@@ -337,63 +286,42 @@ export function PipelineProgressTracker({
             return (
               <div
                 key={step.stage}
-                className={`relative rounded-xl p-3.5 transition-all duration-300 border ${
+                className={`rounded-lg p-3 border transition-colors ${
                   isActive
-                    ? "bg-amber-500/10 border-amber-500/50 shadow-lg shadow-amber-500/10 ring-1 ring-amber-500/30"
+                    ? "bg-amber-500/8 border-amber-600/35 dark:border-amber-500/40"
                     : isDone
-                    ? "bg-emerald-950/20 border-emerald-500/30 hover:border-emerald-500/50"
-                    : "bg-slate-900/40 border-slate-800 text-slate-500"
+                    ? "bg-emerald-500/8 border-emerald-600/25 dark:border-emerald-500/30"
+                    : "bg-inset border-border-subtle"
                 }`}
               >
-                {/* Top Row: Stage Number, Icon & Status Badge */}
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <span
-                      className={`flex items-center justify-center w-6 h-6 rounded-lg text-xs font-mono font-bold ${
+                      className={`flex items-center justify-center w-5 h-5 rounded text-[11px] font-mono font-bold ${
                         isActive
-                          ? "bg-amber-500 text-slate-950"
+                          ? "bg-amber-500 text-white"
                           : isDone
-                          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
-                          : "bg-slate-800 text-slate-400"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-elevated text-ink-muted"
                       }`}
                     >
                       {isDone ? "✓" : index + 1}
                     </span>
-                    <span
-                      className={
-                        isActive
-                          ? "text-amber-400"
-                          : isDone
-                          ? "text-emerald-400"
-                          : "text-slate-500"
-                      }
-                    >
+                    <span className="text-ink-muted">
                       {getStageIcon(step.stage)}
                     </span>
                   </div>
-
                   {renderStatusBadge(step.status)}
                 </div>
 
-                {/* Step Label */}
-                <h3
-                  className={`text-xs font-semibold leading-snug line-clamp-2 min-h-[32px] ${
-                    isActive
-                      ? "text-amber-200"
-                      : isDone
-                      ? "text-slate-200"
-                      : "text-slate-400"
-                  }`}
-                  title={step.label}
-                >
+                <h3 className="text-xs font-semibold text-ink-primary leading-snug line-clamp-2 min-h-[32px]">
                   {canonical?.label || step.label}
                 </h3>
 
-                {/* Granular Step Progress Bar for active step */}
                 {isActive && (
-                  <div className="mt-2 w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div className="mt-2 w-full h-1 bg-elevated rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-amber-400 rounded-full transition-all duration-300"
+                      className="h-full bg-amber-500 rounded-full transition-[width] duration-300"
                       style={{
                         width: `${Math.max(15, step.progress_percent)}%`,
                       }}
@@ -401,17 +329,8 @@ export function PipelineProgressTracker({
                   </div>
                 )}
 
-                {/* Step Real-Time Detail Subtext */}
-                <p
-                  className={`mt-2 text-[11px] font-mono leading-tight ${
-                    isActive
-                      ? "text-amber-300/90 font-medium"
-                      : isDone
-                      ? "text-emerald-300/70"
-                      : "text-slate-500"
-                  }`}
-                >
-                  {step.detail || canonical?.description || "Awaiting pipeline trigger..."}
+                <p className="mt-2 text-[11px] font-mono text-ink-muted leading-tight">
+                  {step.detail || canonical?.description || "Queued…"}
                 </p>
               </div>
             );
@@ -419,20 +338,19 @@ export function PipelineProgressTracker({
         </div>
       </div>
 
-      {/* Bottom Live Feedback Bar */}
-      <div className="px-6 py-3 bg-slate-950/60 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
-        <div className="flex items-center gap-2 text-slate-400">
-          <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-          <span>Active Pipeline Milestone:</span>
-          <span className="text-white font-medium">
-            {displaySteps.find((s) => s.status === "in_progress")?.label ||
-              (isCompleted ? "All 5 Stages Complete" : "Initializing...")}
+      {/* Footer Strip */}
+      <div className="px-4 sm:px-5 py-2.5 bg-inset border-t border-border-subtle flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-ink-muted">
+        <div className="flex items-center gap-1.5">
+          <ArrowRight className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <span>
+            Active:{" "}
+            <strong className="text-ink-primary">
+              {displaySteps.find((s) => s.status === "in_progress")?.label ||
+                (isCompleted ? "Complete" : "Initializing…")}
+            </strong>
           </span>
         </div>
-
-        <div className="flex items-center gap-4 text-slate-500">
-          <span>Demucs Stems • Basic Pitch • Viterbi Fret Trellis</span>
-        </div>
+        <span>HTDemucs · Basic Pitch · Viterbi Fretboard</span>
       </div>
     </div>
   );

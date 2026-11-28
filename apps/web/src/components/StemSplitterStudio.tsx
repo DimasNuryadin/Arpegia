@@ -3,18 +3,14 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Volume2,
-  VolumeX,
   Play,
   Pause,
   Download,
   RotateCcw,
-  Sparkles,
   Sliders,
   FileAudio,
   CheckCircle2,
   Music2,
-  Activity,
-  Cpu,
   Info,
   ChevronDown,
   Loader2,
@@ -181,14 +177,8 @@ export function StemSplitterStudio({
   initialFile,
   onSendToTabReader,
 }: StemSplitterStudioProps) {
-  const [selectedFile, setSelectedFile] = useState<File | null>(initialFile || null);
-
-  // Sync if initialFile prop updates
-  useEffect(() => {
-    if (initialFile && initialFile !== selectedFile) {
-      setSelectedFile(initialFile);
-    }
-  }, [initialFile]);
+  const [localFile, setSelectedFile] = useState<File | null>(null);
+  const selectedFile = localFile ?? initialFile ?? null;
   const [isProcessing, setIsProcessing] = useState(false);
   const [processProgress, setProcessProgress] = useState(0);
   const [isExportingWav, setIsExportingWav] = useState<string | null>(null);
@@ -632,11 +622,9 @@ export function StemSplitterStudio({
   };
 
   // Seek on audio scrubber (both Neural & DSP)
-  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seekToTime = (rawTime: number) => {
     if (duration <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const newTime = ratio * duration;
+    const newTime = Math.max(0, Math.min(duration, rawTime));
 
     if (isNeuralMode && separatedStems) {
       const ctx = audioCtxRef.current;
@@ -693,6 +681,13 @@ export function StemSplitterStudio({
       audioRef.current.currentTime = newTime;
       setCurrentTime(newTime);
     }
+  };
+
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (duration <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seekToTime(ratio * duration);
   };
 
   const handleToggleMute = (id: string) => {
@@ -1036,7 +1031,7 @@ export function StemSplitterStudio({
   };
 
   return (
-    <div className="w-full space-y-4 animate-in fade-in duration-200">
+    <div className="w-full space-y-4">
       {/* Hidden native audio element playing the real uploaded file */}
       {audioUrl && (
         <audio
@@ -1062,102 +1057,95 @@ export function StemSplitterStudio({
         />
       )}
 
-      {/* 1. Studio Header & Engine Architecture Banner */}
-      <div className="rounded-xl border border-white/[0.08] bg-zinc-900/60 p-4 sm:p-5 backdrop-blur-md">
+      {/* 1. Studio Header & Engine Controls */}
+      <div className="studio-card rounded-xl p-4 sm:p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-400">
-                <Sliders className="h-4 w-4" />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-elevated border border-border-subtle text-emerald-600 dark:text-emerald-400">
+                <Sliders className="h-4 w-4" aria-hidden="true" />
               </div>
-              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-100 font-mono">
-                AI STEM SPLITTER &amp; MULTI-TRACK MIXER
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-ink-primary">
+                Stem Splitter &amp; 6-Track Mixer
               </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono font-medium text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Active Web Audio DSP &amp; HTDemucs 6s
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/12 border border-emerald-600/25 px-2 py-0.5 text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Web Audio DSP · HTDemucs 6s
               </span>
             </div>
-            <p className="text-xs text-zinc-400 max-w-2xl">
-              Pisahkan dan kendalikan trek lagu (Gitar, Vokal, Drum, Bass, Keys) secara independen. Mute vokal untuk karaoke, solo gitar untuk menyimak lick, atau buat backing track tanpa gitar.
+            <p className="text-xs text-ink-secondary max-w-2xl">
+              Isolate guitar, vocals, drums, bass, piano, and synth stems. Solo guitar to study phrasing, mute vocals for karaoke, or export custom backing tracks.
             </p>
           </div>
 
-          {/* Model selector & tech specs toggle */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-lg border border-white/[0.08] bg-zinc-950/80 p-1 text-xs font-mono">
-              <span className="px-2 text-zinc-400 text-[11px]">Model:</span>
+            <div className="flex items-center rounded-lg border border-border-subtle bg-inset px-2.5 h-9 text-xs font-mono">
+              <span className="text-ink-muted mr-1.5">Model</span>
               <select
                 value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value as SeparationModel)}
-                className="bg-transparent text-zinc-200 text-xs font-medium focus:outline-none cursor-pointer pr-2"
+                onChange={(e) =>
+                  setSelectedModel(e.target.value as SeparationModel)
+                }
+                className="bg-transparent text-ink-primary text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer"
                 aria-label="Separation AI Model"
               >
-                <option value="htdemucs_6s" className="bg-zinc-900">
-                  HTDemucs 6s (Guitar Focused • Meta AI)
-                </option>
-                <option value="mel_band_roformer" className="bg-zinc-900">
-                  Mel-Band Roformer (SDR Leader #1)
-                </option>
-                <option value="ensemble_hybrid" className="bg-zinc-900">
-                  Ensemble Hybrid (Roformer + HTDemucs)
-                </option>
+                <option value="htdemucs_6s">HTDemucs 6s (Meta AI)</option>
+                <option value="mel_band_roformer">Mel-Band Roformer</option>
+                <option value="ensemble_hybrid">Ensemble Hybrid</option>
               </select>
             </div>
 
             <button
+              type="button"
               onClick={() => setShowTechSpecs((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-900/80 px-2.5 py-1.5 text-xs font-mono text-zinc-300 transition-all hover:bg-zinc-800 hover:text-zinc-100 active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-ink-primary hover:bg-inset active:scale-[0.98] cursor-pointer"
             >
-              <Info className="h-3.5 w-3.5 text-amber-400" />
+              <Info className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
               <span>Specs</span>
               <ChevronDown
-                className={`h-3 w-3 text-zinc-400 transition-transform ${
+                className={`h-3 w-3 text-ink-muted transition-transform ${
                   showTechSpecs ? "rotate-180" : ""
                 }`}
+                aria-hidden="true"
               />
             </button>
           </div>
         </div>
 
-        {/* Expandable Tech Specs details */}
         {showTechSpecs && (
-          <div className="mt-4 pt-4 border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono text-zinc-400 animate-in fade-in duration-150">
-            <div className="rounded-lg bg-zinc-950/70 border border-white/[0.06] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-amber-400 font-medium">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>HTDemucs 6-Stem (Meta AI)</span>
+          <div className="mt-4 pt-4 border-t border-border-subtle grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-ink-secondary">
+            <div className="rounded-lg bg-inset border border-border-subtle p-3 space-y-1">
+              <div className="font-mono font-semibold text-ink-primary">
+                HTDemucs 6-Stem (Meta AI)
               </div>
-              <p className="text-[11px] text-zinc-400">
-                Arsitektur Hybrid Transformer v4 memisahkan trek <strong>Gitar</strong> dan <strong>Piano</strong> secara spesifik, bukan dilebur ke kategori &quot;Other&quot;.
+              <p className="text-[11px] leading-relaxed">
+                Hybrid Transformer architecture separating dedicated Guitar and Piano stems alongside Vocals, Drums, Bass, and Other.
               </p>
             </div>
 
-            <div className="rounded-lg bg-zinc-950/70 border border-white/[0.06] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-sky-400 font-medium">
-                <Activity className="h-3.5 w-3.5" />
-                <span>Mel-Band Roformer (ByteDance)</span>
+            <div className="rounded-lg bg-inset border border-border-subtle p-3 space-y-1">
+              <div className="font-mono font-semibold text-ink-primary">
+                Mel-Band Roformer
               </div>
-              <p className="text-[11px] text-zinc-400">
-                Peringkat #1 dunia pada Sound Demixing Challenge (SDR &gt; 12.8 dB) untuk isolasi vokal dan drum yang sangat jernih tanpa artefak suara robotik.
+              <p className="text-[11px] leading-relaxed">
+                High-SDR spectral separation model optimized for clean vocal and percussion isolation with minimal phase artifacts.
               </p>
             </div>
 
-            <div className="rounded-lg bg-zinc-950/70 border border-white/[0.06] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                <Cpu className="h-3.5 w-3.5" />
-                <span>Real-Time Web Audio DSP</span>
+            <div className="rounded-lg bg-inset border border-border-subtle p-3 space-y-1">
+              <div className="font-mono font-semibold text-ink-primary">
+                Real-Time Web Audio Bus
               </div>
-              <p className="text-[11px] text-zinc-400">
-                Audio lagu diputar langsung secara real-time. Fader volume, Mute, dan Solo terhubung ke filter DSP multi-band dengan meteran VU hidup 60fps.
+              <p className="text-[11px] leading-relaxed">
+                Instant multi-band preview routing with 60fps VU metering, per-track mute/solo, pan controls, and 16-bit PCM WAV export.
               </p>
             </div>
           </div>
         )}
       </div>
 
-      {/* 2. File Ingestion & Processing Bar */}
-      <div className="rounded-xl border border-white/[0.08] bg-zinc-900/60 p-4 backdrop-blur-md">
+      {/* 2. File Ingestion & Quick Presets */}
+      <div className="studio-card rounded-xl p-4">
         <input
           ref={fileInputRef}
           type="file"
@@ -1170,84 +1158,89 @@ export function StemSplitterStudio({
           }}
         />
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-800/80 border border-white/[0.06] text-zinc-300">
-              <FileAudio className="h-5 w-5 text-amber-400" />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-elevated border border-border-subtle text-emerald-600 dark:text-emerald-400 flex-shrink-0">
+              <FileAudio className="h-5 w-5" aria-hidden="true" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-semibold text-zinc-200">
-                  {selectedFile ? selectedFile.name : "Belum ada file audio yang di-upload"}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono font-semibold text-ink-primary truncate max-w-[220px] sm:max-w-xs">
+                  {selectedFile ? selectedFile.name : "No audio file loaded"}
                 </span>
                 {selectedFile && (
-                  <span className="rounded bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Siap Diputar
+                  <span className="rounded-md bg-emerald-500/12 border border-emerald-600/25 px-1.5 py-0.5 text-[10px] font-mono text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> Ready
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-zinc-500 font-mono">
+              <p className="text-[11px] text-ink-muted font-mono">
                 {selectedFile
-                  ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB • Klik tombol Play di bawah untuk mendengarkan`
-                  : "Silakan upload file MP3 atau WAV lagu Anda untuk membelah trek"}
+                  ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB · Press Play below or run Neural 6-Stem Separation`
+                  : "Upload an MP3, WAV, or FLAC track to begin splitting stems"}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-zinc-100 hover:bg-white text-zinc-950 font-medium px-3 py-1.5 text-xs transition-all active:scale-[0.98] cursor-pointer shadow-sm"
+              className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg bg-ink-primary hover:opacity-90 text-canvas font-semibold px-3 py-1.5 text-xs transition-opacity active:scale-[0.98] cursor-pointer"
             >
-              <FileAudio className="h-3.5 w-3.5 text-zinc-950" />
-              <span>{selectedFile ? "Ganti File Musik" : "Upload File Musik"}</span>
+              <FileAudio className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{selectedFile ? "Replace Track" : "Upload Audio"}</span>
             </button>
 
-            {/* Quick Presets */}
             <button
+              type="button"
               onClick={handleQuickSoloGuitar}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-mono text-amber-300 hover:bg-amber-500/20 active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center min-h-[36px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset px-2.5 py-1.5 text-xs font-medium text-ink-primary active:scale-[0.98] cursor-pointer"
             >
-              <span>🎸 Solo Gitar</span>
+              Solo Guitar
             </button>
 
             <button
+              type="button"
               onClick={handleQuickBackingTrack}
-              className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-xs font-mono text-sky-300 hover:bg-sky-500/20 active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center min-h-[36px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset px-2.5 py-1.5 text-xs font-medium text-ink-primary active:scale-[0.98] cursor-pointer"
             >
-              <span>🎙️ Backing (Tanpa Gitar)</span>
+              No Guitar
             </button>
 
             <button
+              type="button"
               onClick={handleQuickKaraoke}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-mono text-rose-300 hover:bg-rose-500/20 active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center min-h-[36px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset px-2.5 py-1.5 text-xs font-medium text-ink-primary active:scale-[0.98] cursor-pointer"
             >
-              <span>🎤 Karaoke (Tanpa Vokal)</span>
+              No Vocals
             </button>
 
             <button
+              type="button"
               onClick={handleResetMixer}
-              title="Reset Mixer ke Penuh"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-zinc-800/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 active:scale-95 cursor-pointer"
+              title="Reset mixer"
+              aria-label="Reset mixer"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-inset text-ink-secondary hover:text-ink-primary hover:bg-elevated active:scale-95 cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Processing Progress */}
         {isProcessing && (
-          <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-2">
+          <div className="mt-4 pt-3.5 border-t border-border-subtle space-y-2">
             <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-zinc-300 flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
-                Mempersiapkan bus DSP multi-track {selectedModel === "htdemucs_6s" ? "HTDemucs 6s" : "Mel-Band Roformer"}...
+              <span className="text-ink-secondary">
+                Initializing 6-track bus…
               </span>
-              <span className="text-amber-400 font-semibold">{processProgress}%</span>
+              <span className="text-ink-primary font-semibold tabular-nums">
+                {processProgress}%
+              </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-500 transition-all duration-150"
+                className="h-full bg-emerald-500 transition-[width] duration-150"
                 style={{ width: `${processProgress}%` }}
               />
             </div>
@@ -1255,182 +1248,164 @@ export function StemSplitterStudio({
         )}
       </div>
 
-      {/* 2.5 Neural Separation AI Command Center (Meta AI HTDemucs 6s) */}
+      {/* 2.5 Neural Separation Command Bar */}
       {selectedFile && (
-        <div className="rounded-xl border border-white/[0.08] bg-zinc-900/70 p-4 sm:p-5 backdrop-blur-md relative overflow-hidden">
-          {/* Subtle accent border */}
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-amber-500 via-sky-500 to-emerald-500 opacity-70" />
-
-          {/* State 1: Ready to Separate (not yet separated, not currently separating) */}
+        <div className="studio-card rounded-xl p-4 sm:p-5">
           {!isNeuralMode && !isNeuralSeparating && (
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/15 text-amber-400">
-                    <Zap className="h-3.5 w-3.5" />
+                  <Zap className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span className="text-sm font-semibold text-ink-primary">
+                    Neural 6-Stem Separation (HTDemucs 6s)
                   </span>
-                  <span className="text-sm font-semibold text-zinc-100 font-mono">
-                    Pemisahan Saraf Meta AI HTDemucs 6s
-                  </span>
-                  <span className="rounded-md bg-sky-500/10 border border-sky-500/30 px-2 py-0.5 text-[10px] font-mono font-medium text-sky-400">
-                    Zero Vocal Bleed (0.00% Vokal Bocor)
+                  <span className="rounded-md bg-emerald-500/12 border border-emerald-600/25 px-2 py-0.5 text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                    Zero Bleed WAV
                   </span>
                 </div>
-                <p className="text-xs text-zinc-400 max-w-2xl leading-relaxed">
-                  Secara default mixer menggunakan preview instan DSP. Klik tombol di kanan untuk menjalankan <strong className="text-zinc-200">Meta AI Deep Neural Separation</strong>. Lagu akan dipecah menjadi 6 trek WAV studio independen murni. Saat vokal di-mute, vokal akan <strong>100% senyap tanpa kebocoran</strong>.
+                <p className="text-xs text-ink-secondary max-w-2xl leading-relaxed">
+                  Currently using instant real-time DSP preview. Run neural separation to decode 6 discrete studio WAV stems with zero bleed when muted.
                 </p>
               </div>
 
               <button
+                type="button"
                 onClick={handleTriggerNeuralSeparation}
                 disabled={isNeuralSeparating}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-zinc-950 font-mono font-bold text-xs px-4 py-2.5 transition-all shadow-md shadow-amber-500/20 active:scale-[0.98] cursor-pointer flex-shrink-0"
+                className="inline-flex items-center justify-center gap-2 min-h-[38px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 transition-colors active:scale-[0.98] cursor-pointer flex-shrink-0"
               >
-                <Sparkles className="h-4 w-4 fill-zinc-950" />
-                <span>Pisahkan dengan Meta AI HTDemucs 6s</span>
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Run Neural Separation</span>
               </button>
             </div>
           )}
 
-          {/* State 2: Currently Separating */}
           {isNeuralSeparating && (
-            <div className="space-y-3 py-1">
-              <div className="flex items-center justify-between">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
+                  <Loader2 className="h-4 w-4 animate-spin text-emerald-500" aria-hidden="true" />
                   <div>
-                    <div className="text-xs font-mono font-semibold text-zinc-100 flex items-center gap-2">
-                      <span>Memproses Pemisahan Saraf AI...</span>
-                      <span className="text-[10px] text-amber-400 font-normal">
-                        (Deep Learning Audio Demixing)
-                      </span>
+                    <div className="text-xs font-semibold text-ink-primary">
+                      Running HTDemucs 6s Neural Separation…
                     </div>
-                    <div className="text-[11px] text-zinc-400 font-mono">
-                      {neuralProgressText || "Memproses trek dengan arsitektur Hybrid Transformer..."}
+                    <div className="text-[11px] text-ink-muted font-mono">
+                      {neuralProgressText || "Demixing audio stems…"}
                     </div>
                   </div>
                 </div>
-                <span className="text-xs font-mono text-zinc-400 hidden sm:inline">
-                  HTDemucs 6s • 44.1kHz 16-Bit PCM
+                <span className="text-xs font-mono text-ink-muted hidden sm:inline">
+                  44.1 kHz · 16-bit PCM
                 </span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden relative">
-                <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-amber-500 via-rose-500 to-sky-500 animate-[pulse_1.5s_ease-in-out_infinite]" />
+              <div className="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                <div className="h-full w-2/5 rounded-full bg-emerald-500 animate-pulse" />
               </div>
             </div>
           )}
 
-          {/* State 3: Separation Complete & Active */}
           {isNeuralMode && separatedStems && (
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
-                    <Check className="h-3 w-3 stroke-[3]" />
+                  <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    HTDemucs 6s Stems Active
                   </span>
-                  <span className="text-xs font-semibold text-emerald-400 font-mono">
-                    Pemisahan Neural HTDemucs 6s Aktif
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    • 6 Trek Murni Dimuat ({separatedStems.duration}s) • Zero Vocal Bleed
+                  <span className="text-[11px] font-mono text-ink-muted">
+                    6 tracks loaded ({separatedStems.duration}s)
                   </span>
                 </div>
-                <p className="text-[11px] text-zinc-400 font-mono">
-                  Mixer kini memutar trek audio murni hasil pemisahan saraf. Mute vokal untuk karaoke bersih 100%, solo gitar untuk lick jelas, atau unduh stem WAV di bawah.
+                <p className="text-xs text-ink-secondary">
+                  Playback is now driven by isolated neural WAV buffers.
                 </p>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
                 <button
+                  type="button"
                   onClick={() => handleDownloadTrack("karaoke")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 px-3 py-1.5 text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset text-ink-primary px-3 py-1.5 text-xs font-medium cursor-pointer"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download Karaoke (No Vocals)</span>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Karaoke WAV</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDownloadTrack("backing_track")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-3 py-1.5 text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset text-ink-primary px-3 py-1.5 text-xs font-medium cursor-pointer"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download Backing (No Guitar)</span>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Backing WAV</span>
                 </button>
               </div>
             </div>
           )}
 
-          {/* Error State */}
           {neuralError && (
-            <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 font-mono flex items-center justify-between gap-2">
+            <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 flex-shrink-0 text-rose-400" />
+                <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
                 <span>{neuralError}</span>
               </div>
               <button
+                type="button"
                 onClick={handleTriggerNeuralSeparation}
-                className="rounded bg-rose-500/20 border border-rose-500/40 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/30 active:scale-95 cursor-pointer"
+                className="rounded-md bg-rose-500/20 border border-rose-500/35 px-2.5 py-1 text-xs font-medium cursor-pointer"
               >
-                Coba Lagi
+                Retry
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* 3. Master Transport & Scrub Bar */}
-      <div className="rounded-xl border border-white/[0.08] bg-zinc-900/60 p-4 backdrop-blur-md">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
-          {/* Play/Pause & Time */}
+      {/* 3. Master Transport & Scrubber */}
+      <div className="studio-card rounded-xl p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={togglePlay}
               disabled={!selectedFile}
-              className={`flex h-11 w-11 items-center justify-center rounded-lg font-bold shadow-sm transition-transform active:scale-95 cursor-pointer ${
+              className={`flex h-10 w-10 items-center justify-center rounded-lg font-bold transition-colors active:scale-95 cursor-pointer flex-shrink-0 ${
                 !selectedFile
-                  ? "bg-zinc-800 text-zinc-600 opacity-50 cursor-not-allowed"
+                  ? "bg-elevated text-ink-muted opacity-50 cursor-not-allowed"
                   : isPlaying
-                  ? "bg-amber-400 text-zinc-950 hover:bg-amber-300"
-                  : "bg-zinc-100 text-zinc-950 hover:bg-white"
+                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                  : "bg-ink-primary text-canvas hover:opacity-90"
               }`}
-              aria-label={isPlaying ? "Pause" : "Play"}
+              aria-label={isPlaying ? "Pause stems" : "Play stems"}
             >
               {isPlaying ? (
-                <Pause className="h-5 w-5 fill-current" />
+                <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
               ) : (
-                <Play className="h-5 w-5 fill-current ml-0.5" />
+                <Play className="h-4 w-4 fill-current ml-0.5" aria-hidden="true" />
               )}
             </button>
 
-            <div>
-              <div className="text-sm font-mono font-semibold text-zinc-100">
+            <div className="min-w-0">
+              <div className="text-sm font-mono font-semibold tabular-nums text-ink-primary">
                 {formatTime(currentTime)}{" "}
-                <span className="text-zinc-500 font-normal">/ {formatTime(duration)}</span>
+                <span className="text-ink-muted font-normal">
+                  / {formatTime(duration)}
+                </span>
               </div>
-              <div className="text-[11px] font-mono text-zinc-400">
-                {isPlaying ? (
-                  <span className="text-emerald-400 flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    {isNeuralMode
-                      ? "Sedang Memutar 6 Trek Neural HTDemucs 6s (Zero Bleed Aktif)"
-                      : "Sedang Memutar Audio Nyata • 6-Track DSP Preview"}
-                  </span>
-                ) : isNeuralMode ? (
-                  <span className="text-emerald-400/80">
-                    Mode Neural HTDemucs 6s Aktif • Siap Diputar
-                  </span>
-                ) : selectedFile ? (
-                  "Audio siap diputar • Tekan Play untuk preview atau klik tombol Pisahkan AI di atas"
-                ) : (
-                  "Silakan upload lagu di atas untuk memutar audio"
-                )}
+              <div className="text-xs text-ink-secondary truncate">
+                {isPlaying
+                  ? isNeuralMode
+                    ? "Playing 6 isolated neural stems"
+                    : "Playing 6-band real-time DSP bus"
+                  : selectedFile
+                  ? "Ready for playback"
+                  : "Upload an audio file to enable transport"}
               </div>
             </div>
           </div>
 
-          {/* Master Volume & Global Actions */}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 bg-zinc-950/80 border border-white/[0.08] px-3 py-1.5 rounded-lg">
-              <Volume2 className="h-4 w-4 text-zinc-400" />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 bg-inset border border-border-subtle px-3 h-9 rounded-lg">
+              <Volume2 className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
               <input
                 type="range"
                 min="0"
@@ -1438,278 +1413,269 @@ export function StemSplitterStudio({
                 step="0.01"
                 value={masterVolume}
                 onChange={(e) => setMasterVolume(parseFloat(e.target.value))}
-                className="w-20 accent-amber-500 cursor-pointer"
+                className="w-20 accent-emerald-500 cursor-pointer"
                 aria-label="Master Volume"
               />
-              <span className="text-xs font-mono text-zinc-300 w-8 text-right">
+              <span className="text-xs font-mono tabular-nums text-ink-primary w-8 text-right">
                 {Math.round(masterVolume * 100)}%
               </span>
             </div>
 
-            {/* Quick Export Master Backing Track */}
             <button
+              type="button"
               onClick={() => handleDownloadTrack("Backing_Track_Minus_Guitar")}
               disabled={!selectedFile || !!isExportingWav}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-3 py-1.5 text-xs font-mono font-medium text-emerald-300 hover:bg-emerald-500/25 active:scale-[0.98] cursor-pointer disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg bg-elevated hover:bg-inset border border-border-subtle px-3 py-1.5 text-xs font-medium text-ink-primary active:scale-[0.98] cursor-pointer disabled:opacity-40"
             >
               {isExportingWav === "Backing_Track_Minus_Guitar" ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Mengekspor WAV...</span>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>Exporting…</span>
                 </>
               ) : (
                 <>
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{isNeuralMode ? "Download Backing Track (AI WAV)" : "Download Backing Track (.WAV)"}</span>
+                  <Download className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span>Export Backing WAV</span>
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* Master Scrubber Bar */}
+        {/* Scrubber */}
         <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Seek audio position"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(currentTime)}
           onClick={handleSeek}
-          className="group relative h-4 w-full cursor-pointer flex items-center"
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+              e.preventDefault();
+              const delta = e.key === "ArrowRight" ? 5 : -5;
+              seekToTime(currentTime + delta);
+            }
+          }}
+          className="group relative h-4 w-full cursor-pointer flex items-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
         >
-          <div className="h-1.5 w-full rounded-full bg-zinc-800/80 group-hover:h-2 transition-all">
+          <div className="h-1.5 w-full rounded-full bg-elevated">
             <div
-              className="relative h-full rounded-full bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-500"
-              style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+              className="relative h-full rounded-full bg-emerald-500"
+              style={{
+                width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%`,
+              }}
             >
-              <div className="absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-zinc-950 bg-white shadow-md transition-transform group-hover:scale-125" />
+              <div className="absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-surface bg-emerald-500 shadow-xs" />
             </div>
           </div>
         </div>
       </div>
 
-      {/* 4. Multi-Track Mixer Strips (5 Stems) */}
+      {/* 4. Multi-Track Mixer Strips */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-mono font-medium uppercase tracking-wider text-zinc-400">
-            Isolated Stems Deck ({stems.length} Tracks)
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <span className="text-xs font-semibold text-ink-primary">
+            Mixer Channels ({stems.length})
           </span>
-          <span className="text-xs font-mono text-zinc-500">
-            [M] = Mute trek • [S] = Solo trek • Geser fader untuk mengatur volume masing-masing
+          <span className="text-[11px] font-mono text-ink-muted">
+            M = Mute · S = Solo · Drag faders for gain &amp; pan
           </span>
         </div>
 
-        {stems.map((track) => {
-          return (
-            <div
-              key={track.id}
-              className={`rounded-xl border transition-all p-3 sm:p-4 backdrop-blur-sm ${
-                track.isSolo
-                  ? "border-amber-500/40 bg-zinc-900/90 shadow-md shadow-amber-500/5"
-                  : track.isMuted
-                  ? "border-white/[0.04] bg-zinc-950/40 opacity-55"
-                  : "border-white/[0.08] bg-zinc-900/60 hover:border-white/[0.14]"
-              }`}
-            >
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-center">
-                {/* Column 1: Track Identity & Icon (3 cols) */}
-                <div className="md:col-span-3 flex items-center gap-3">
-                  <div
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border text-base flex-shrink-0"
-                    style={{
-                      borderColor: `${track.accentHex}40`,
-                      backgroundColor: `${track.accentHex}15`,
-                    }}
-                  >
-                    <span>{track.icon}</span>
+        {stems.map((track) => (
+          <div
+            key={track.id}
+            className={`studio-card rounded-xl p-3.5 transition-opacity ${
+              track.isSolo
+                ? "ring-1 ring-amber-500/50"
+                : track.isMuted
+                ? "opacity-55"
+                : ""
+            }`}
+          >
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+              {/* Track Identity */}
+              <div className="md:col-span-3 flex items-center gap-2.5 min-w-0">
+                <span
+                  className="h-8 w-1.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: track.accentHex }}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-ink-primary truncate">
+                    {track.name}
                   </div>
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-mono font-semibold text-zinc-200 truncate">
-                        {track.name}
-                      </span>
-                    </div>
-                    <div className="text-[10px] font-mono text-zinc-500 flex items-center gap-1">
-                      <span>ID: {track.id}</span>
-                      <span>•</span>
-                      <span style={{ color: track.accentHex }}>
-                        {isNeuralMode
-                          ? "Meta AI HTDemucs WAV"
-                          : track.id === "guitar"
-                          ? "Guitar Band DSP"
-                          : "Channel Stem"}
-                      </span>
-                    </div>
+                  <div className="text-[11px] font-mono text-ink-muted">
+                    {isNeuralMode ? "HTDemucs WAV" : `${track.id} channel`}
                   </div>
-                </div>
-
-                {/* Column 2: Mute / Solo Buttons & Live Audio VU Meter (3 cols) */}
-                <div className="md:col-span-3 flex items-center gap-2">
-                  {/* Mute Button */}
-                  <button
-                    onClick={() => handleToggleMute(track.id)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-mono font-bold transition-all active:scale-90 cursor-pointer ${
-                      track.isMuted
-                        ? "bg-rose-500 text-white shadow-md shadow-rose-500/30"
-                        : "bg-zinc-800/80 text-zinc-400 hover:text-zinc-200 border border-white/[0.08]"
-                    }`}
-                    title={track.isMuted ? "Unmute trek" : "Mute trek (senyapkan)"}
-                  >
-                    M
-                  </button>
-
-                  {/* Solo Button */}
-                  <button
-                    onClick={() => handleToggleSolo(track.id)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-mono font-bold transition-all active:scale-90 cursor-pointer ${
-                      track.isSolo
-                        ? "bg-amber-400 text-zinc-950 shadow-md shadow-amber-400/30"
-                        : "bg-zinc-800/80 text-zinc-400 hover:text-zinc-200 border border-white/[0.08]"
-                    }`}
-                    title={track.isSolo ? "Matikan Solo" : "Solo trek (dengarkan trek ini saja)"}
-                  >
-                    S
-                  </button>
-
-                  {/* Live Real Audio VU Meter Bar */}
-                  <div className="flex-1 flex flex-col gap-0.5">
-                    <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
-                      <span>VU METER</span>
-                      <span className="text-zinc-400 font-medium">
-                        {track.isMuted
-                          ? "MUTED"
-                          : !isPlaying
-                          ? "-inf"
-                          : `${Math.round(track.activityLevel * 100)}%`}
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded bg-zinc-950 overflow-hidden border border-white/[0.06] flex gap-0.5 p-0.5">
-                      <div
-                        className="h-full rounded transition-all duration-75"
-                        style={{
-                          width: `${track.activityLevel * 100}%`,
-                          backgroundColor:
-                            track.activityLevel > 0.8
-                              ? "#ef4444"
-                              : track.activityLevel > 0.55
-                              ? "#f59e0b"
-                              : track.accentHex,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Column 3: Volume & Pan Faders (4 cols) */}
-                <div className="md:col-span-4 flex items-center gap-3">
-                  {/* Volume Fader */}
-                  <div className="flex-1 space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
-                      <span className="flex items-center gap-1">
-                        <Volume2 className="h-3 w-3" /> Volume
-                      </span>
-                      <span>{Math.round(track.volume * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.01"
-                      value={track.volume}
-                      disabled={track.isMuted}
-                      onChange={(e) =>
-                        handleVolumeChange(track.id, parseFloat(e.target.value))
-                      }
-                      className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-zinc-200 disabled:opacity-30"
-                      aria-label={`${track.name} Volume`}
-                    />
-                  </div>
-
-                  {/* Pan Fader */}
-                  <div className="w-20 space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
-                      <span>Pan</span>
-                      <span>
-                        {track.pan === 0
-                          ? "C"
-                          : track.pan < 0
-                          ? `L${Math.round(Math.abs(track.pan) * 50)}`
-                          : `R${Math.round(track.pan * 50)}`}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="-1"
-                      max="1"
-                      step="0.05"
-                      value={track.pan}
-                      disabled={track.isMuted}
-                      onChange={(e) =>
-                        handlePanChange(track.id, parseFloat(e.target.value))
-                      }
-                      className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-zinc-400 disabled:opacity-30"
-                      aria-label={`${track.name} Pan`}
-                    />
-                  </div>
-                </div>
-
-                {/* Column 4: Download Stem Button (2 cols) */}
-                <div className="md:col-span-2 flex items-center justify-end gap-2">
-                  <button
-                    onClick={() => handleDownloadTrack(track.id)}
-                    disabled={!selectedFile || isExportingWav === track.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-800/80 px-2.5 py-1.5 text-xs font-mono text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700 active:scale-[0.98] cursor-pointer disabled:opacity-40"
-                    title={`Export isolated ${track.name} as WAV`}
-                  >
-                    {isExportingWav === track.id ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
-                    ) : (
-                      <Download className="h-3 w-3 text-amber-400" />
-                    )}
-                    <span>{isNeuralMode ? "WAV Murni" : "Stem WAV"}</span>
-                  </button>
                 </div>
               </div>
+
+              {/* Mute / Solo & VU Meter */}
+              <div className="md:col-span-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleToggleMute(track.id)}
+                  aria-label={`Mute ${track.name}`}
+                  aria-pressed={track.isMuted}
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-xs font-mono font-bold transition-colors active:scale-95 cursor-pointer border ${
+                    track.isMuted
+                      ? "bg-rose-600 text-white border-rose-600"
+                      : "bg-inset text-ink-secondary hover:text-ink-primary border-border-subtle"
+                  }`}
+                >
+                  M
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleSolo(track.id)}
+                  aria-label={`Solo ${track.name}`}
+                  aria-pressed={track.isSolo}
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-xs font-mono font-bold transition-colors active:scale-95 cursor-pointer border ${
+                    track.isSolo
+                      ? "bg-amber-500 text-zinc-950 border-amber-500"
+                      : "bg-inset text-ink-secondary hover:text-ink-primary border-border-subtle"
+                  }`}
+                >
+                  S
+                </button>
+
+                <div className="flex-1 flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-ink-muted">
+                    <span>VU</span>
+                    <span>
+                      {track.isMuted
+                        ? "MUTED"
+                        : !isPlaying
+                        ? "-inf"
+                        : `${Math.round(track.activityLevel * 100)}%`}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded bg-inset overflow-hidden border border-border-subtle p-px">
+                    <div
+                      className="h-full rounded-xs transition-[width] duration-75"
+                      style={{
+                        width: `${track.activityLevel * 100}%`,
+                        backgroundColor:
+                          track.activityLevel > 0.8
+                            ? "#ef4444"
+                            : track.activityLevel > 0.55
+                            ? "#f59e0b"
+                            : track.accentHex,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Volume & Pan Faders */}
+              <div className="md:col-span-4 flex items-center gap-3">
+                <div className="flex-1 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-ink-muted">
+                    <span>Gain</span>
+                    <span className="text-ink-primary">
+                      {Math.round(track.volume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={track.volume}
+                    disabled={track.isMuted}
+                    onChange={(e) =>
+                      handleVolumeChange(track.id, parseFloat(e.target.value))
+                    }
+                    className="w-full h-1.5 accent-emerald-500 rounded-lg cursor-pointer disabled:opacity-30"
+                    aria-label={`${track.name} Volume`}
+                  />
+                </div>
+
+                <div className="w-20 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-ink-muted">
+                    <span>Pan</span>
+                    <span className="text-ink-primary">
+                      {track.pan === 0
+                        ? "C"
+                        : track.pan < 0
+                        ? `L${Math.round(Math.abs(track.pan) * 50)}`
+                        : `R${Math.round(track.pan * 50)}`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="-1"
+                    max="1"
+                    step="0.05"
+                    value={track.pan}
+                    disabled={track.isMuted}
+                    onChange={(e) =>
+                      handlePanChange(track.id, parseFloat(e.target.value))
+                    }
+                    className="w-full h-1.5 accent-zinc-500 rounded-lg cursor-pointer disabled:opacity-30"
+                    aria-label={`${track.name} Pan`}
+                  />
+                </div>
+              </div>
+
+              {/* Export Stem Button */}
+              <div className="md:col-span-2 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadTrack(track.id)}
+                  disabled={!selectedFile || isExportingWav === track.id}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset px-2.5 py-1 text-xs font-mono text-ink-primary active:scale-[0.98] cursor-pointer disabled:opacity-40"
+                  title={`Export isolated ${track.name} as WAV`}
+                >
+                  {isExportingWav === track.id ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  )}
+                  <span>WAV</span>
+                </button>
+              </div>
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
 
-      {/* 5. Master Actions & Integration Hub */}
-      <div className="rounded-xl border border-white/[0.08] bg-zinc-900/60 p-4 sm:p-5 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="space-y-0.5 text-center sm:text-left">
-          <div className="text-xs font-mono font-medium text-zinc-200">
-            Export Master Backing Track &amp; Tab Integration
+      {/* 5. Integration Hub */}
+      <div className="studio-card rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div>
+          <div className="text-xs font-semibold text-ink-primary">
+            Stem Export &amp; Tablature Handoff
           </div>
-          <div className="text-[11px] text-zinc-500 font-mono">
-            Unduh file WAV hasil isolasi trek atau kirim langsung trek gitar ke Tab Reader
+          <div className="text-xs text-ink-secondary mt-0.5">
+            Download the backing track WAV or route the guitar stem to the Tab Reader.
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={() => handleDownloadTrack("Backing_Track_Minus_Guitar")}
             disabled={!selectedFile || !!isExportingWav}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-zinc-100 px-3.5 py-2 text-xs font-mono font-bold text-zinc-950 transition-all hover:bg-white active:scale-[0.98] cursor-pointer shadow-sm disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg bg-ink-primary hover:opacity-90 px-3.5 py-1.5 text-xs font-semibold text-canvas active:scale-[0.98] cursor-pointer disabled:opacity-40"
           >
-            {isExportingWav === "Backing_Track_Minus_Guitar" ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-950" />
-                <span>Mengekspor WAV...</span>
-              </>
-            ) : (
-              <>
-                <Download className="h-3.5 w-3.5 text-zinc-950" />
-                <span>Download Backing Track (.WAV)</span>
-              </>
-            )}
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Backing Track WAV</span>
           </button>
 
           {onSendToTabReader && (
             <button
+              type="button"
               onClick={() =>
                 onSendToTabReader(selectedFile?.name || "Isolated Guitar Track")
               }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-mono font-medium text-amber-300 transition-all hover:bg-amber-500/20 active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-border-strong bg-elevated hover:bg-inset px-3.5 py-1.5 text-xs font-medium text-ink-primary active:scale-[0.98] cursor-pointer"
             >
-              <Music2 className="h-3.5 w-3.5" />
-              <span>Transkripsikan Trek Gitar ke Tab</span>
+              <Music2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>Open in Tab Reader</span>
             </button>
           )}
         </div>

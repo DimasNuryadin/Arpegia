@@ -1,13 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import {
-  Sparkles,
-  Volume2,
-  Flame,
-  ArrowRight,
-  Music,
-} from "lucide-react";
+import { Volume2, ArrowRight, Music, Crosshair } from "lucide-react";
 import { ImprovisationData, ChordData } from "../types";
 import { guitarSynth } from "../lib/synth";
 
@@ -17,12 +11,12 @@ interface ImprovisationPanelProps {
   onSelectVoicingForDiagram?: (chordName: string) => void;
 }
 
-const STYLES: { key: string; label: string; color: string }[] = [
-  { key: "ALL", label: "All Styles", color: "text-slate-200" },
-  { key: "Neo Soul", label: "Neo Soul", color: "text-purple-400" },
-  { key: "Jazz", label: "Jazz", color: "text-indigo-400" },
-  { key: "Pop", label: "Pop", color: "text-emerald-400" },
-  { key: "Fingerstyle", label: "Fingerstyle", color: "text-amber-400" },
+const STYLES: { key: string; label: string }[] = [
+  { key: "ALL", label: "All Styles" },
+  { key: "Neo Soul", label: "Neo Soul" },
+  { key: "Jazz", label: "Jazz" },
+  { key: "Pop", label: "Pop" },
+  { key: "Fingerstyle", label: "Fingerstyle" },
 ];
 
 export function ImprovisationPanel({
@@ -34,7 +28,6 @@ export function ImprovisationPanel({
   const [auditioningChord, setAuditioningChord] = useState<string | null>(null);
   const [filterActiveOnly, setFilterActiveOnly] = useState<boolean>(false);
 
-  // Filter improvisations by style and optionally active chord
   const filteredImprovisations = useMemo(() => {
     return improvisations.filter((item) => {
       const matchStyle =
@@ -43,7 +36,8 @@ export function ImprovisationPanel({
       const matchActive =
         !filterActiveOnly ||
         (activeChord &&
-          item.original_chord.toLowerCase() === activeChord.chord.toLowerCase());
+          item.original_chord.toLowerCase() ===
+            activeChord.chord.toLowerCase());
       return matchStyle && matchActive;
     });
   }, [improvisations, selectedStyle, filterActiveOnly, activeChord]);
@@ -57,69 +51,48 @@ export function ImprovisationPanel({
     }, 1200);
   };
 
-  const getStyleBadgeClass = (style: string) => {
-    switch (style.toLowerCase()) {
-      case "neo soul":
-        return "bg-purple-500/10 text-purple-300 border-purple-500/30";
-      case "jazz":
-        return "bg-indigo-500/10 text-indigo-300 border-indigo-500/30";
-      case "pop":
-        return "bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
-      case "fingerstyle":
-        return "bg-amber-500/10 text-amber-300 border-amber-500/30";
-      default:
-        return "bg-slate-800 text-slate-300 border-slate-700";
-    }
-  };
-
   return (
-    <div className="w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 backdrop-blur-md shadow-2xl space-y-5">
-      {/* Panel Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+    <div className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-border-subtle">
         <div>
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300 font-mono">
-              Chord Improvisation & Alternative Voicings
-            </h2>
-          </div>
-          <p className="text-xs text-slate-400 mt-0.5">
-            AI-suggested harmonic substitutions & extended voicings grouped by
-            musical style
+          <h2 className="text-sm font-semibold tracking-tight text-ink-primary">
+            Alternative Voicings &amp; Substitutions
+          </h2>
+          <p className="text-xs text-ink-secondary mt-0.5">
+            Harmonic substitutions and extended guitar voicings grouped by style
           </p>
         </div>
 
-        {/* Filter by Active Chord toggle */}
         {activeChord && (
           <button
+            type="button"
             onClick={() => setFilterActiveOnly(!filterActiveOnly)}
-            className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-lg border transition-all cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1 text-xs font-mono rounded-lg border transition-colors cursor-pointer ${
               filterActiveOnly
-                ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                : "bg-slate-800/80 border-slate-700 text-slate-400 hover:text-slate-200"
+                ? "bg-emerald-500/12 border-emerald-600/35 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold"
+                : "bg-inset border-border-subtle text-ink-secondary hover:text-ink-primary"
             }`}
           >
-            <Flame className="w-3.5 h-3.5 text-amber-400" />
-            <span>
-              Follow Active:{" "}
-              <strong className="text-amber-300">{activeChord.chord}</strong>
-            </span>
+            <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Follow {activeChord.chord}</span>
           </button>
         )}
       </div>
 
-      {/* Style Tabs - Swipeable on mobile */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 touch-pan-x w-full">
+      {/* Style Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x w-full">
         {STYLES.map((style) => {
           const isSelected = selectedStyle === style.key;
           return (
             <button
               key={style.key}
+              type="button"
               onClick={() => setSelectedStyle(style.key)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-xl border whitespace-nowrap transition-all duration-200 flex-shrink-0 cursor-pointer ${
+              className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg border whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer ${
                 isSelected
-                  ? "bg-slate-800 text-white border-amber-500/60 shadow-lg shadow-amber-500/10 font-bold"
-                  : "bg-slate-950/60 text-slate-400 border-slate-800 hover:border-slate-700 hover:text-slate-200"
+                  ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                  : "bg-inset text-ink-secondary border-border-subtle hover:border-border-strong hover:text-ink-primary"
               }`}
             >
               {style.label}
@@ -128,25 +101,26 @@ export function ImprovisationPanel({
         })}
       </div>
 
-      {/* Improvisation Cards Grid */}
+      {/* Cards Grid */}
       {filteredImprovisations.length === 0 ? (
-        <div className="py-12 text-center rounded-xl bg-slate-950/40 border border-slate-800/60 space-y-2">
-          <Music className="w-8 h-8 text-slate-600 mx-auto" />
-          <p className="text-sm text-slate-400 font-medium">
-            No substitutions found for current filter
+        <div className="py-10 text-center rounded-lg bg-inset border border-border-subtle space-y-2">
+          <Music className="w-7 h-7 text-ink-muted mx-auto" aria-hidden="true" />
+          <p className="text-xs text-ink-secondary">
+            No substitutions match the active filter.
           </p>
           <button
+            type="button"
             onClick={() => {
               setSelectedStyle("ALL");
               setFilterActiveOnly(false);
             }}
-            className="text-xs text-amber-400 hover:underline font-mono"
+            className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline font-mono cursor-pointer"
           >
             Reset Filters
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filteredImprovisations.map((item, idx) => {
             const isActiveNow =
               activeChord &&
@@ -156,61 +130,57 @@ export function ImprovisationPanel({
             return (
               <div
                 key={`${item.original_chord}-${item.style}-${idx}`}
-                className={`relative rounded-xl p-4 transition-all duration-200 border flex flex-col justify-between ${
+                className={`rounded-lg p-3.5 border flex flex-col justify-between transition-colors ${
                   isActiveNow
-                    ? "bg-slate-900/90 border-amber-500/40 shadow-[0_0_15px_rgba(251,191,36,0.1)]"
-                    : "bg-slate-950/60 hover:bg-slate-950/90 border-slate-800 hover:border-slate-700"
+                    ? "bg-elevated border-emerald-600/40 dark:border-emerald-500/45"
+                    : "bg-inset border-border-subtle hover:border-border-strong"
                 }`}
               >
-                {/* Header: Original Chord -> Style */}
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg font-bold font-mono text-white">
+                      <span className="text-base font-bold font-mono text-ink-primary">
                         {item.original_chord}
                       </span>
                       {isActiveNow && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                          Now Playing
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-600/25">
+                          Playing
                         </span>
                       )}
                     </div>
-                    <span
-                      className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${getStyleBadgeClass(
-                        item.style
-                      )}`}
-                    >
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-surface text-ink-secondary border border-border-subtle">
                       {item.style}
                     </span>
                   </div>
 
-                  {/* Substitution Suggestions */}
                   <div className="space-y-2">
-                    <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1">
-                      <ArrowRight className="w-3 h-3 text-amber-400" />
-                      <span>Suggested Alternative Voicings:</span>
+                    <div className="text-[11px] font-mono text-ink-muted flex items-center gap-1">
+                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                      <span>Substitutions</span>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {item.suggestions.map((suggestion) => {
                         const isAuditioning = auditioningChord === suggestion;
                         return (
                           <button
                             key={suggestion}
+                            type="button"
                             onClick={() => handleAudition(suggestion)}
-                            title={`Audition ${suggestion} chord tone & view neck`}
-                            className={`group inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all border ${
+                            title={`Audition ${suggestion}`}
+                            className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-md text-xs font-mono font-semibold transition-colors border cursor-pointer active:scale-[0.98] ${
                               isAuditioning
-                                ? "bg-amber-400 text-slate-950 border-amber-300 scale-105 shadow-md"
-                                : "bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-700 hover:border-amber-500/40"
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-surface hover:bg-elevated text-ink-primary border-border-subtle hover:border-border-strong"
                             }`}
                           >
                             <Volume2
-                              className={`w-3.5 h-3.5 ${
+                              className={`w-3 h-3 ${
                                 isAuditioning
-                                  ? "animate-ping text-slate-950"
-                                  : "text-amber-400/80 group-hover:text-amber-300"
+                                  ? "text-white"
+                                  : "text-emerald-600 dark:text-emerald-400"
                               }`}
+                              aria-hidden="true"
                             />
                             <span>{suggestion}</span>
                           </button>
@@ -218,12 +188,6 @@ export function ImprovisationPanel({
                       })}
                     </div>
                   </div>
-                </div>
-
-                {/* Theoretical Style Note */}
-                <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 font-mono">
-                  <span>Click voicing to audition tone</span>
-                  <span className="text-amber-400/80">6-string fret map</span>
                 </div>
               </div>
             );

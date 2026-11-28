@@ -2,33 +2,18 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
-  FileText,
   Play,
-  Pause,
   Square,
   Upload,
-  Sparkles,
   Gauge,
-  Filter,
   Music2,
   Copy,
   Check,
-  Download,
-  Eye,
-  Settings2,
   FileCode,
-  Volume2,
   Layers,
-  ChevronDown,
-  RotateCcw,
+  Guitar,
 } from "lucide-react";
-import {
-  DEFAULT_GUITAR_TUNING,
-  TabMeasure,
-  TabNote,
-  TablatureData,
-  VoiceFilterMode,
-} from "../types";
+import { TabNote, TablatureData, VoiceFilterMode } from "../types";
 import { parseAsciiTab, ParsedTabResult } from "../lib/ascii-tab-parser";
 import { GUITAR_TAB_PRESETS, TabPreset } from "../lib/tab-presets";
 import {
@@ -37,16 +22,19 @@ import {
   GuitarInstrumentType,
 } from "../lib/synth";
 import { GuitarFretboard } from "./GuitarFretboard";
-import { getTechniqueSymbol } from "../lib/tab-utils";
+import type { ThemeMode } from "../lib/theme";
 
 export type NotationDisplayMode = "alphatab" | "arpegia_staff";
 
 interface TabReaderStudioProps {
+  theme?: ThemeMode;
   onSendToArrangement?: (tab: TablatureData, title: string) => void;
 }
 
-export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
-  // Active Preset or Loaded File State
+export function TabReaderStudio({
+  theme = "dark",
+  onSendToArrangement,
+}: TabReaderStudioProps) {
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     GUITAR_TAB_PRESETS[0].id
   );
@@ -62,34 +50,29 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
   const [isRawEditorOpen, setIsRawEditorOpen] = useState<boolean>(false);
   const [copiedStatus, setCopiedStatus] = useState<boolean>(false);
 
-  // Playback & Sequencer State
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
-  const [voiceFilter, setVoiceFilter] = useState<VoiceFilterMode>("all");
+  const [voiceFilter] = useState<VoiceFilterMode>("all");
   const [activeNotes, setActiveNotes] = useState<TabNote[]>([]);
 
-  // Guitar Tone / Soundfont State
-  const [activeInstrument, setActiveInstrument] = useState<GuitarInstrumentType>(
-    guitarSynth.getInstrument()
-  );
+  const [activeInstrument, setActiveInstrument] =
+    useState<GuitarInstrumentType>(guitarSynth.getInstrument());
   const [isSampleLoaded, setIsSampleLoaded] = useState<boolean>(
     guitarSynth.isSampleLoaded()
   );
 
-  // View Display Mode (AlphaTab Pro Score vs Arpegia Interactive Staff)
   const [displayMode, setDisplayMode] =
     useState<NotationDisplayMode>("alphatab");
 
-  // DOM Refs
   const alphaTabContainerRef = useRef<HTMLDivElement | null>(null);
   const alphaTabApiRef = useRef<unknown>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Parse ASCII tab into Arpegia TablatureData and AlphaTex
   const parsedResult: ParsedTabResult = useMemo(() => {
     return parseAsciiTab(rawAsciiText, {
-      bpm: GUITAR_TAB_PRESETS.find((p) => p.id === selectedPresetId)?.bpm || 100,
+      bpm:
+        GUITAR_TAB_PRESETS.find((p) => p.id === selectedPresetId)?.bpm || 100,
     });
   }, [rawAsciiText, selectedPresetId]);
 
@@ -102,7 +85,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
     return lastMeasure.end_time || 4;
   }, [activeTablature.measures]);
 
-  // Sync Instrument Soundfont status
   useEffect(() => {
     const unsub = guitarSynth.onInstrumentStateChange((inst, ready) => {
       setActiveInstrument(inst);
@@ -111,24 +93,24 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
     return unsub;
   }, []);
 
-  // Initialize and sync AlphaTab engine
+  // Initialize and sync AlphaTab engine with Dark & Light theme resources
   useEffect(() => {
     if (typeof window === "undefined" || displayMode !== "alphatab") return;
 
     let isSubscribed = true;
     let apiInstance: unknown = null;
+    const isDark = theme === "dark";
 
     const initAlphaTab = async () => {
       try {
         const { AlphaTabApi } = await import("@coderline/alphatab");
         if (!isSubscribed || !alphaTabContainerRef.current) return;
 
-        // Cleanup any existing instance
         if (alphaTabApiRef.current) {
           try {
             (alphaTabApiRef.current as { destroy: () => void }).destroy();
           } catch {
-            // cleanup ignore
+            // ignore
           }
         }
 
@@ -138,20 +120,22 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
             fontDirectory: "/alphatab/font/",
           },
           display: {
-            layoutMode: 0, // Page layout
-            staveProfile: 3, // Score & Tab
+            layoutMode: 0,
+            staveProfile: 3,
             resources: {
-              mainGlyphColor: "#f4f4f5", // Bright zinc/white notes & text for True Dark mode!
-              secondaryGlyphColor: "rgba(244, 244, 245, 0.65)",
-              scoreInfoColor: "#fafafa",
-              staffLineColor: "#52525b", // Zinc-600 visible guitar staff lines
-              barSeparatorColor: "#71717a", // Zinc-500 bar boundary lines
-              barNumberColor: "#f59e0b", // Amber bar numbers
+              mainGlyphColor: isDark ? "#f4f4f5" : "#0f172a",
+              secondaryGlyphColor: isDark
+                ? "rgba(244, 244, 245, 0.65)"
+                : "rgba(15, 23, 42, 0.65)",
+              scoreInfoColor: isDark ? "#fafafa" : "#0f172a",
+              staffLineColor: isDark ? "#3f3f46" : "#cbd5e1",
+              barSeparatorColor: isDark ? "#52525b" : "#94a3b8",
+              barNumberColor: isDark ? "#10b981" : "#059669",
             },
           },
           player: {
             enablePlayer: true,
-            outputMode: 1, // WebAudioScriptProcessor: avoids AudioWorklet global scope issue in Next.js Turbopack
+            outputMode: 1,
             soundFont: "/alphatab/soundfont/sonivox.sf2",
             enableCursor: true,
             enableAnimatedBeatCursor: true,
@@ -162,7 +146,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
         apiInstance = api;
         alphaTabApiRef.current = api;
 
-        // Ensure max volume when player or soundfont is ready
         api.playerReady.on(() => {
           if (!isSubscribed) return;
           try {
@@ -181,7 +164,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
           }
         });
 
-        // Load generated alphaTex safely
         if (parsedResult.alphaTex) {
           try {
             api.tex(parsedResult.alphaTex);
@@ -190,7 +172,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
           }
         }
 
-        // Listen for AlphaTab playback position change
         api.playerPositionChanged.on((args: { currentTime: number }) => {
           if (!isSubscribed) return;
           setCurrentTime(args.currentTime / 1000);
@@ -198,15 +179,22 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
 
         api.playerStateChanged.on((args: { state: number }) => {
           if (!isSubscribed) return;
-          // state 1 = playing, 0 = stopped, 2 = paused
           setIsPlaying(args.state === 1);
         });
 
-        // Highlight active notes on fretboard as beats play in AlphaTab
         api.playedBeatChanged.on((beat: unknown) => {
           if (!isSubscribed || !beat) return;
           try {
-            const b = beat as { notes?: Array<{ string: number; fret: number; midiVal?: number; id?: number }>; absolutePlaybackStart?: number; playbackDuration?: number };
+            const b = beat as {
+              notes?: Array<{
+                string: number;
+                fret: number;
+                midiVal?: number;
+                id?: number;
+              }>;
+              absolutePlaybackStart?: number;
+              playbackDuration?: number;
+            };
             const beatNotes: TabNote[] = [];
             if (b.notes && b.notes.length > 0) {
               for (const n of b.notes) {
@@ -226,9 +214,7 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
             }
             if (beatNotes.length > 0) {
               setActiveNotes(beatNotes);
-              setTimeout(() => {
-                setActiveNotes([]);
-              }, 320);
+              setTimeout(() => setActiveNotes([]), 320);
             }
           } catch {
             // ignore
@@ -251,21 +237,17 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
         }
       }
     };
-  }, [displayMode, parsedResult.alphaTex]);
+  }, [displayMode, parsedResult.alphaTex, theme]);
 
-  // Handle Play/Stop toggle with AlphaTab player & high-fidelity Arpegia guitar soundfonts fallback
   const handleTogglePlayback = useCallback(() => {
     const api = alphaTabApiRef.current as {
       play?: () => void;
-      pause?: () => void;
       stop?: () => void;
       timePosition?: number;
-      isReadyForPlayback?: boolean;
       masterVolume?: number;
     } | null;
 
     if (isPlaying) {
-      // Stop
       guitarSynth.stopTabPlayback();
       if (api) {
         try {
@@ -277,17 +259,14 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
       setIsPlaying(false);
       setActiveNotes([]);
     } else {
-      // Play
       setIsPlaying(true);
 
       if (displayMode === "alphatab" && api) {
         try {
-          if (api.masterVolume !== undefined) {
-            api.masterVolume = 1.0;
-          }
+          if (api.masterVolume !== undefined) api.masterVolume = 1.0;
           api.play?.();
         } catch (err) {
-          console.warn("AlphaTab play notice, falling back to guitarSynth:", err);
+          console.warn("AlphaTab play fallback:", err);
           guitarSynth.startTabPlayback(activeTablature.measures, {
             speed: playbackSpeed,
             startTime: currentTime,
@@ -304,9 +283,7 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
             },
             onNoteTrigger: (note) => {
               setActiveNotes([note]);
-              setTimeout(() => {
-                setActiveNotes([]);
-              }, 350);
+              setTimeout(() => setActiveNotes([]), 350);
             },
             onComplete: () => {
               setIsPlaying(false);
@@ -316,19 +293,14 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
           });
         }
       } else {
-        // Mode B: Interactive staff uses guitarSynth
         guitarSynth.startTabPlayback(activeTablature.measures, {
           speed: playbackSpeed,
           startTime: currentTime,
           voiceFilter,
-          onTimeUpdate: (time) => {
-            setCurrentTime(time);
-          },
+          onTimeUpdate: (time) => setCurrentTime(time),
           onNoteTrigger: (note) => {
             setActiveNotes([note]);
-            setTimeout(() => {
-              setActiveNotes([]);
-            }, 350);
+            setTimeout(() => setActiveNotes([]), 350);
           },
           onComplete: () => {
             setIsPlaying(false);
@@ -347,7 +319,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
     voiceFilter,
   ]);
 
-  // Handle Speed Change
   const handleSpeedChange = (nextSpeed: number) => {
     setPlaybackSpeed(nextSpeed);
     guitarSynth.setTabPlaybackSpeed(nextSpeed);
@@ -361,7 +332,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
     }
   };
 
-  // Handle Preset Select
   const handleSelectPreset = (preset: TabPreset) => {
     guitarSynth.stopTabPlayback();
     setIsPlaying(false);
@@ -372,7 +342,6 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
     setRawAsciiText(preset.asciiTab);
   };
 
-  // Handle User File Upload (.gp, .gp5, .gpx, .xml, .txt, .tab)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -383,18 +352,24 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
 
     const ext = file.name.split(".").pop()?.toLowerCase();
     setCurrentTitle(file.name.replace(/\.[^/.]+$/, ""));
-    setCurrentGenre(ext === "gp" || ext === "gp5" || ext === "gpx" ? "Guitar Pro File" : "Imported Tab");
+    setCurrentGenre(
+      ext === "gp" || ext === "gp5" || ext === "gpx"
+        ? "Guitar Pro File"
+        : "Imported Tab"
+    );
 
     if (ext === "txt" || ext === "tab") {
-      // Plain text ASCII tab
       const text = await file.text();
       setRawAsciiText(text);
       setSelectedPresetId("custom_upload");
     } else if (
-      (ext === "gp" || ext === "gp5" || ext === "gpx" || ext === "xml" || ext === "musicxml") &&
+      (ext === "gp" ||
+        ext === "gp5" ||
+        ext === "gpx" ||
+        ext === "xml" ||
+        ext === "musicxml") &&
       alphaTabApiRef.current
     ) {
-      // Binary Guitar Pro / MusicXML file loaded directly into AlphaTab
       const buffer = await file.arrayBuffer();
       try {
         (alphaTabApiRef.current as { load: (data: ArrayBuffer) => void }).load(
@@ -405,11 +380,9 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
         console.error("Failed to load binary GP file into AlphaTab:", err);
       }
     }
-    // reset input
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  // Format time (seconds -> mm:ss)
   const formatTime = (seconds: number) => {
     const s = Math.max(0, Math.floor(seconds));
     const mins = Math.floor(s / 60);
@@ -420,29 +393,28 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-zinc-950/80 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+    <div className="studio-card rounded-xl p-4 sm:p-5 space-y-4">
       {/* Studio Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
-        <div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-border-subtle">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-mono font-medium text-amber-300 border border-amber-500/30">
-              <Sparkles className="w-3 h-3 text-amber-400" />
-              Tab Reader &amp; Playback Engine
+            <span className="inline-flex items-center rounded-md bg-elevated px-2 py-0.5 text-[11px] font-mono font-medium text-ink-secondary border border-border-subtle">
+              Tab &amp; Score Reader
             </span>
-            <span className="text-zinc-600">•</span>
-            <span className="text-xs font-mono text-zinc-400">{currentGenre}</span>
+            <span className="text-xs font-mono text-ink-muted">
+              {currentGenre}
+            </span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-100 mt-1 flex items-center gap-2">
-            <span>{currentTitle}</span>
-          </h2>
-          <p className="text-xs text-zinc-400 mt-0.5 font-mono">
-            {totalMeasures} measures • {parsedResult.totalNotes} transcribed
-            notes • Supports Guitar Pro (.gp, .gp5, .gpx) &amp; ASCII (.txt)
+          <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-ink-primary mt-1 truncate">
+            {currentTitle}
+          </h1>
+          <p className="text-xs text-ink-secondary mt-0.5 font-mono">
+            {totalMeasures} measures · {parsedResult.totalNotes} notes ·
+            Guitar Pro (.gp, .gp5, .gpx) &amp; ASCII (.txt)
           </p>
         </div>
 
-        {/* Header Right Actions: Upload & Paste Tab */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -453,66 +425,68 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 shadow-sm transition hover:bg-white active:scale-[0.98] cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg bg-ink-primary px-3.5 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity active:scale-[0.98] cursor-pointer"
           >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import .gp / .txt</span>
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Import File</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsRawEditorOpen(!isRawEditorOpen)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-mono font-medium transition active:scale-[0.98] cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer ${
               isRawEditorOpen
-                ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                : "border-white/[0.08] bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800"
+                ? "bg-elevated text-ink-primary border-border-strong font-semibold"
+                : "border-border-subtle bg-inset text-ink-secondary hover:text-ink-primary"
             }`}
           >
-            <FileCode className="w-3.5 h-3.5" />
-            <span>{isRawEditorOpen ? "Hide ASCII Box" : "Paste Raw Tab"}</span>
+            <FileCode className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isRawEditorOpen ? "Hide ASCII" : "Paste ASCII"}</span>
           </button>
 
           {onSendToArrangement && (
             <button
               type="button"
               onClick={() => onSendToArrangement(activeTablature, currentTitle)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/15 px-3 py-1.5 text-xs font-mono font-medium text-purple-300 hover:bg-purple-500/25 transition active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-border-subtle bg-elevated hover:bg-inset px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors active:scale-[0.98] cursor-pointer"
             >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Send to Arrangement</span>
+              <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>Arrange</span>
             </button>
           )}
         </div>
       </div>
 
       {/* Preset Selector Pill Bar */}
-      <div className="flex items-center gap-2 py-3 overflow-x-auto no-scrollbar touch-pan-x border-b border-white/[0.05]">
-        <span className="text-xs font-mono text-zinc-500 flex-shrink-0 flex items-center gap-1">
-          <Music2 className="w-3 h-3" /> Presets:
+      <div className="flex items-center gap-1.5 py-1 overflow-x-auto no-scrollbar touch-pan-x">
+        <span className="text-xs font-mono text-ink-muted flex-shrink-0 flex items-center gap-1 mr-1">
+          <Music2 className="w-3.5 h-3.5" aria-hidden="true" /> Presets
         </span>
         {GUITAR_TAB_PRESETS.map((preset) => (
           <button
             key={preset.id}
             type="button"
             onClick={() => handleSelectPreset(preset)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-mono transition-all flex-shrink-0 cursor-pointer active:scale-[0.98] ${
+            className={`inline-flex items-center gap-1.5 min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-mono transition-colors flex-shrink-0 cursor-pointer active:scale-[0.98] border ${
               selectedPresetId === preset.id
-                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold"
-                : "bg-zinc-900/60 text-zinc-400 border border-white/[0.06] hover:bg-zinc-800 hover:text-zinc-200"
+                ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                : "bg-inset text-ink-secondary border-border-subtle hover:bg-elevated hover:text-ink-primary"
             }`}
           >
             <span>{preset.title}</span>
-            <span className="text-[10px] opacity-70">({preset.genre.split("/")[0]})</span>
+            <span className="text-[10px] opacity-70">
+              ({preset.genre.split("/")[0]})
+            </span>
           </button>
         ))}
       </div>
 
-      {/* Optional Collapsible Raw ASCII Tab Paste Box */}
+      {/* Collapsible Raw ASCII Editor */}
       {isRawEditorOpen && (
-        <div className="mt-4 p-4 rounded-xl border border-white/[0.08] bg-zinc-900/70 animate-in fade-in duration-200">
-          <div className="flex items-center justify-between pb-2">
-            <span className="text-xs font-mono text-zinc-300 font-semibold">
-              Paste or Edit Raw 6-String ASCII Tab:
+        <div className="p-3.5 rounded-lg border border-border-subtle bg-inset space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-primary">
+              Raw 6-String ASCII Tab
             </span>
             <button
               type="button"
@@ -521,81 +495,79 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
                 setCopiedStatus(true);
                 setTimeout(() => setCopiedStatus(false), 1500);
               }}
-              className="inline-flex items-center gap-1 text-xs font-mono text-zinc-400 hover:text-zinc-200"
+              className="inline-flex items-center gap-1 text-xs font-mono text-ink-secondary hover:text-ink-primary cursor-pointer"
             >
               {copiedStatus ? (
-                <Check className="w-3 h-3 text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
               ) : (
-                <Copy className="w-3 h-3" />
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{copiedStatus ? "Copied!" : "Copy"}</span>
+              <span>{copiedStatus ? "Copied" : "Copy"}</span>
             </button>
           </div>
           <textarea
             value={rawAsciiText}
             onChange={(e) => setRawAsciiText(e.target.value)}
-            rows={8}
-            className="w-full rounded-lg border border-white/[0.08] bg-zinc-950 p-3 font-mono text-xs text-zinc-200 focus:border-amber-400 focus:outline-none"
-            placeholder="e|---0-2-3---&#10;B|---1-------&#10;G|---0-------&#10;D|---2-------&#10;A|---3-------&#10;E|-----------"
+            rows={7}
+            spellCheck={false}
+            className="w-full rounded-lg border border-border-subtle bg-surface p-3 font-mono text-xs text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+            placeholder="e|---0-2-3---"
           />
         </div>
       )}
 
-      {/* Studio Playback Transport Control Bar */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-zinc-900/70 p-3">
-        {/* Left: Play/Pause Button & Scrubber Display */}
-        <div className="flex items-center gap-3">
+      {/* Playback Transport Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-inset p-3">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={handleTogglePlayback}
-            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-mono font-bold transition-all shadow-md active:scale-[0.98] cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors active:scale-[0.98] cursor-pointer ${
               isPlaying
-                ? "bg-rose-500 text-white shadow-rose-500/25 hover:bg-rose-600"
-                : "bg-emerald-500 text-zinc-950 shadow-emerald-500/20 hover:bg-emerald-400"
+                ? "bg-rose-600 hover:bg-rose-500 text-white"
+                : "bg-emerald-600 hover:bg-emerald-500 text-white"
             }`}
           >
             {isPlaying ? (
               <>
-                <Square className="w-3.5 h-3.5 fill-current" />
+                <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                 <span>Stop</span>
               </>
             ) : (
               <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Play Tab</span>
+                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>Play Score</span>
               </>
             )}
           </button>
 
-          {/* Time Counter */}
-          <div className="text-xs font-mono text-zinc-300 bg-zinc-950/80 px-2.5 py-1.5 rounded-lg border border-white/[0.08]">
-            <span className="text-emerald-400 font-bold">{formatTime(currentTime)}</span>
-            <span className="text-zinc-600 mx-1">/</span>
-            <span className="text-zinc-500">{formatTime(totalDuration)}</span>
+          <div className="text-xs font-mono tabular-nums text-ink-primary bg-surface px-2.5 py-1.5 rounded-lg border border-border-subtle">
+            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+              {formatTime(currentTime)}
+            </span>
+            <span className="text-ink-muted mx-1">/</span>
+            <span className="text-ink-muted">{formatTime(totalDuration)}</span>
           </div>
         </div>
 
-        {/* Center: Tempo Speed & Guitar Instrument Tone Selectors */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Tempo Speed */}
-          <div className="flex items-center gap-1.5 rounded-lg bg-zinc-950/80 px-2.5 py-1.5 border border-white/[0.08] text-xs font-mono text-zinc-400">
-            <Gauge className="w-3.5 h-3.5 text-amber-400" />
+          <div className="flex items-center gap-1.5 rounded-lg bg-surface px-2.5 h-9 border border-border-subtle text-xs font-mono text-ink-muted">
+            <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
             <select
               aria-label="Playback Tempo Speed"
               value={playbackSpeed}
               onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
-              className="bg-transparent text-zinc-200 font-mono text-xs focus:outline-none cursor-pointer"
+              className="bg-transparent text-ink-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer"
             >
-              <option value="0.5" className="bg-zinc-900">0.5x Slow</option>
-              <option value="0.75" className="bg-zinc-900">0.75x Practice</option>
-              <option value="1" className="bg-zinc-900">1.0x Normal</option>
-              <option value="1.25" className="bg-zinc-900">1.25x Fast</option>
+              <option value="0.5">0.5x Slow</option>
+              <option value="0.75">0.75x Practice</option>
+              <option value="1">1.0x Normal</option>
+              <option value="1.25">1.25x Fast</option>
             </select>
           </div>
 
-          {/* Guitar Tone Soundfont Selector */}
-          <div className="flex items-center gap-1.5 rounded-lg bg-zinc-950/80 px-2.5 py-1.5 border border-white/[0.08] text-xs font-mono text-zinc-400">
-            <span className="text-sm">🎸</span>
+          <div className="flex items-center gap-1.5 rounded-lg bg-surface px-2.5 h-9 border border-border-subtle text-xs font-mono text-ink-muted">
+            <Guitar className="w-3.5 h-3.5" aria-hidden="true" />
             <select
               aria-label="Guitar Tone Soundfont"
               value={activeInstrument}
@@ -604,55 +576,47 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
                 setActiveInstrument(next);
                 guitarSynth.setInstrument(next);
               }}
-              className="bg-transparent text-zinc-200 font-mono text-xs focus:outline-none cursor-pointer max-w-[140px] truncate"
+              className="bg-transparent text-ink-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer max-w-[140px] truncate"
             >
               {GUITAR_INSTRUMENTS.map((inst) => (
-                <option key={inst.id} value={inst.id} className="bg-zinc-900 text-zinc-200">
-                  {inst.icon} {inst.name}
+                <option key={inst.id} value={inst.id}>
+                  {inst.name}
                 </option>
               ))}
             </select>
-            {/* Living Soundfont Indicator */}
             <span
               title={
                 isSampleLoaded
-                  ? "Studio Multi-Sample Soundfont Active"
-                  : "Physical Modeling Synthesis Active"
+                  ? "Multi-sample soundfont loaded"
+                  : "Physical modeling synthesis active"
               }
-              className="relative flex h-2 w-2 flex-shrink-0 cursor-help"
-            >
-              {isSampleLoaded && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              )}
-              <span
-                className={`relative inline-flex rounded-full h-2 w-2 ${
-                  isSampleLoaded ? "bg-emerald-500" : "bg-amber-400"
-                }`}
-              />
-            </span>
+              className={`inline-flex rounded-full h-2 w-2 flex-shrink-0 ${
+                isSampleLoaded ? "bg-emerald-500" : "bg-amber-500"
+              }`}
+            />
           </div>
         </div>
 
-        {/* Right: Notation View Mode Switcher */}
-        <div className="flex items-center gap-1 rounded-lg bg-zinc-950/80 p-1 border border-white/[0.08]">
+        {/* Display Mode Switcher */}
+        <div className="flex items-center gap-1 rounded-lg bg-surface p-1 border border-border-subtle">
           <button
             type="button"
             onClick={() => setDisplayMode("alphatab")}
-            className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
               displayMode === "alphatab"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-elevated text-ink-primary font-semibold"
+                : "text-ink-muted hover:text-ink-primary"
             }`}
           >
-            Pro Score (AlphaTab)
+            AlphaTab Score
           </button>
           <button
             type="button"
             onClick={() => setDisplayMode("arpegia_staff")}
-            className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
               displayMode === "arpegia_staff"
-                ? "bg-zinc-800 text-zinc-100 shadow-sm"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-elevated text-ink-primary font-semibold"
+                : "text-ink-muted hover:text-ink-primary"
             }`}
           >
             Interactive Staff
@@ -660,125 +624,104 @@ export function TabReaderStudio({ onSendToArrangement }: TabReaderStudioProps) {
         </div>
       </div>
 
-      {/* Main Notation Rendering Container (Songsterr-Grade Dark Score Canvas) */}
-      <div className="mt-5 rounded-xl border border-white/[0.1] bg-[#0c0e12] p-4 sm:p-6 min-h-[320px] shadow-inner">
+      {/* Main Score Canvas */}
+      <div className="rounded-xl border border-border-subtle bg-inset p-4 sm:p-5 min-h-[280px]">
         {displayMode === "alphatab" ? (
           <div className="relative">
             <div
               ref={alphaTabContainerRef}
-              className="w-full overflow-x-auto text-zinc-100 rounded-lg"
+              className="w-full overflow-x-auto text-ink-primary rounded-lg"
             />
           </div>
         ) : (
-          /* Mode B: Arpegia Interactive 6-String Staff View with Moving Playhead */
-          <div className="space-y-4">
-            <div className="overflow-x-auto no-scrollbar pb-2">
-              <div className="flex gap-4 min-w-[700px]">
-                {activeTablature.measures.map((measure) => {
-                  const isCurrentMeasure =
-                    isPlaying &&
-                    currentTime >= measure.start_time &&
-                    currentTime < measure.end_time;
-                  const measureDur = Math.max(0.1, measure.end_time - measure.start_time);
-                  const measureProgress = Math.max(
-                    0,
-                    Math.min(1, (currentTime - measure.start_time) / measureDur)
-                  );
+          <div className="overflow-x-auto no-scrollbar pb-2">
+            <div className="flex gap-3 min-w-[680px]">
+              {activeTablature.measures.map((measure) => {
+                const isCurrentMeasure =
+                  isPlaying &&
+                  currentTime >= measure.start_time &&
+                  currentTime < measure.end_time;
+                const measureDur = Math.max(
+                  0.1,
+                  measure.end_time - measure.start_time
+                );
+                const measureProgress = Math.max(
+                  0,
+                  Math.min(1, (currentTime - measure.start_time) / measureDur)
+                );
 
-                  return (
-                    <div
-                      key={measure.measure_number}
-                      className={`relative flex-1 rounded-lg border p-3 transition-all ${
-                        isCurrentMeasure
-                          ? "border-amber-500/70 bg-zinc-900/90 shadow-md shadow-amber-500/10 ring-1 ring-amber-500/40"
-                          : "border-white/[0.06] bg-zinc-900/40"
-                      }`}
-                    >
-                      {/* Songsterr-style vertical moving playhead line */}
-                      {isCurrentMeasure && (
-                        <div
-                          className="absolute top-0 bottom-0 w-[2.5px] bg-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.9)] z-20 pointer-events-none transition-all duration-75"
-                          style={{ left: `calc(20px + ${measureProgress * 75}%)` }}
-                        >
-                          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(245,158,11,1)]" />
-                        </div>
-                      )}
+                return (
+                  <div
+                    key={measure.measure_number}
+                    className={`relative flex-1 rounded-lg border p-3 transition-colors ${
+                      isCurrentMeasure
+                        ? "border-emerald-500 bg-surface"
+                        : "border-border-subtle bg-surface"
+                    }`}
+                  >
+                    {isCurrentMeasure && (
+                      <div
+                        className="absolute inset-y-0 w-0.5 bg-emerald-500 z-20 pointer-events-none"
+                        style={{ left: `calc(20px + ${measureProgress * 75}%)` }}
+                      />
+                    )}
 
-                      <div className="flex items-center justify-between text-xs font-mono text-zinc-400 border-b border-white/[0.06] pb-1.5 mb-2">
-                        <span className={`font-semibold ${isCurrentMeasure ? "text-amber-300" : "text-zinc-300"}`}>
-                          Bar #{measure.measure_number}
-                        </span>
-                        <span>{parsedResult.timeSignature}</span>
-                      </div>
-
-                      {/* 6-String Staff Visualizer */}
-                      <div className="relative py-2 space-y-3 font-mono text-xs">
-                        {[1, 2, 3, 4, 5, 6].map((strNum) => {
-                          const noteOnString = measure.notes.find(
-                            (n) => n.string === strNum
-                          );
-                          return (
-                            <div
-                              key={strNum}
-                              className="relative flex items-center h-4 border-b border-zinc-700/60 group"
-                            >
-                              <span className="text-[10px] text-zinc-500 w-4">
-                                {["e", "B", "G", "D", "A", "E"][strNum - 1]}
-                              </span>
-                              {noteOnString && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    guitarSynth.playTabNote(
-                                      noteOnString,
-                                      activeTablature.tuning,
-                                      activeTablature.capo
-                                    )
-                                  }
-                                  className={`ml-6 flex items-center justify-center h-5 w-5 rounded-full text-[11px] font-bold shadow-md cursor-pointer transition-transform active:scale-95 ${
-                                    noteOnString.voice === "bass"
-                                      ? "bg-amber-400 text-zinc-950"
-                                      : noteOnString.voice === "melody"
-                                      ? "bg-sky-400 text-zinc-950"
-                                      : "bg-emerald-400 text-zinc-950"
-                                  }`}
-                                  title={`Click to play: String ${strNum}, Fret ${noteOnString.fret} (${noteOnString.voice})`}
-                                >
-                                  {noteOnString.fret}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
+                    <div className="flex items-center justify-between text-xs font-mono text-ink-muted border-b border-border-subtle pb-1.5 mb-2">
+                      <span className="font-semibold text-ink-primary">
+                        Bar {measure.measure_number}
+                      </span>
+                      <span>{parsedResult.timeSignature}</span>
                     </div>
-                  );
-                })}
-              </div>
+
+                    <div className="relative py-2 space-y-3 font-mono text-xs">
+                      {[1, 2, 3, 4, 5, 6].map((strNum) => {
+                        const noteOnString = measure.notes.find(
+                          (n) => n.string === strNum
+                        );
+                        return (
+                          <div
+                            key={strNum}
+                            className="relative flex items-center h-4 border-b border-border-subtle"
+                          >
+                            <span className="text-[10px] text-ink-muted w-4">
+                              {["e", "B", "G", "D", "A", "E"][strNum - 1]}
+                            </span>
+                            {noteOnString && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  guitarSynth.playTabNote(
+                                    noteOnString,
+                                    activeTablature.tuning,
+                                    activeTablature.capo
+                                  )
+                                }
+                                className="ml-6 flex items-center justify-center h-5 w-5 rounded-full text-[11px] font-bold bg-emerald-600 text-white cursor-pointer active:scale-95"
+                                title={`String ${strNum}, Fret ${noteOnString.fret}`}
+                              >
+                                {noteOnString.fret}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
       </div>
 
-      {/* Live Synchronized 12-Fret Guitar Fretboard Neck */}
-      <div className="mt-5">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-mono font-semibold text-zinc-300 flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            Synchronized 12-Fret Guitar Fretboard
-          </span>
-          <span className="text-[11px] font-mono text-zinc-500">
-            Notes light up on the neck as the tab plays
-          </span>
-        </div>
-        <GuitarFretboard
-          chordName={
-            activeNotes.length > 0
-              ? `Note: ${activeNotes[0].fret}f S${activeNotes[0].string}`
-              : currentTitle
-          }
-        />
-      </div>
+      {/* Synchronized Fretboard */}
+      <GuitarFretboard
+        chordName={
+          activeNotes.length > 0
+            ? `Note: ${activeNotes[0].fret}f S${activeNotes[0].string}`
+            : currentTitle
+        }
+      />
     </div>
   );
 }

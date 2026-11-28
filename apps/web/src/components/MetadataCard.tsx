@@ -6,7 +6,7 @@ import {
   Activity,
   Clock,
   Music,
-  CheckCircle,
+  CheckCircle2,
   Layers,
 } from "lucide-react";
 import { SongMetadata } from "../types";
@@ -26,21 +26,15 @@ export function MetadataCard({
 }: MetadataCardProps) {
   const [pulse, setPulse] = useState(false);
 
-  // Metronome visual pulse synced to BPM
   useEffect(() => {
-    if (!isPlaying || !metadata.bpm) {
-      return;
-    }
-    const bpm = metadata.bpm;
-    const intervalMs = Math.max(100, (60 / bpm) * 1000);
+    if (!isPlaying || !metadata.bpm) return;
+    const intervalMs = Math.max(100, (60 / metadata.bpm) * 1000);
     let pulseTimeout: ReturnType<typeof setTimeout> | null = null;
 
     const interval = setInterval(() => {
       setPulse(true);
       if (pulseTimeout) clearTimeout(pulseTimeout);
-      pulseTimeout = setTimeout(() => {
-        setPulse(false);
-      }, 120);
+      pulseTimeout = setTimeout(() => setPulse(false), 120);
     }, intervalMs);
 
     return () => {
@@ -62,125 +56,97 @@ export function MetadataCard({
   };
 
   return (
-    <div className="w-full bg-zinc-900/60 border border-white/[0.08] rounded-xl p-4 sm:p-5 backdrop-blur-md relative overflow-hidden shadow-sm">
+    <div className="studio-card w-full rounded-xl p-4 sm:p-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3.5 border-b border-white/[0.08] mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3.5 border-b border-border-subtle mb-4">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse flex-shrink-0" />
-          <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-zinc-200 font-mono">
-            Song Intelligence Metadata
+          <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+          <h2 className="text-sm font-semibold tracking-tight text-ink-primary">
+            Song Metadata &amp; Telemetry
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-mono text-zinc-400">
-          <span className="truncate max-w-[140px] xs:max-w-[200px] sm:max-w-xs text-zinc-200 font-medium">
+
+        <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono text-ink-secondary">
+          <span className="truncate max-w-[160px] sm:max-w-xs text-ink-primary font-medium">
             {metadata.filename}
           </span>
-          <span className="text-zinc-600 hidden xs:inline">•</span>
-          <span className="flex items-center gap-1 text-zinc-300">
-            <Layers className="w-3.5 h-3.5 text-indigo-400" />
-            {chordsCount} Chords
+          <span className="inline-flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+            <span>{chordsCount} chords</span>
           </span>
-          <span className="text-zinc-600 hidden xs:inline">•</span>
-          <span className="flex items-center gap-1 text-emerald-400">
-            <CheckCircle className="w-3.5 h-3.5" />
-            {(averageConfidence * 100).toFixed(0)}% AI Conf
+          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{(averageConfidence * 100).toFixed(0)}% conf</span>
           </span>
         </div>
       </div>
 
-      {/* 4 Primary Metadata Cards */}
+      {/* 4 Primary Metadata Tiles */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {/* Detected Key */}
-        <div className="group bg-zinc-950/60 hover:bg-zinc-950/90 border border-white/[0.06] hover:border-amber-500/30 rounded-lg p-3.5 transition-all">
-          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
-            <span className="text-[11px] font-mono font-medium uppercase tracking-wider">
-              Detected Key
-            </span>
-            <div className="p-1 rounded bg-amber-500/10 text-amber-400">
-              <KeyRound className="w-3.5 h-3.5" />
-            </div>
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+          <div className="flex items-center justify-between text-ink-secondary mb-1.5">
+            <span className="text-xs font-medium">Key</span>
+            <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-100 font-mono tracking-tight group-hover:text-amber-300 transition-colors">
-              {metadata.key}
-            </span>
+          <div className="text-2xl font-bold text-ink-primary font-mono tracking-tight">
+            {metadata.key}
           </div>
-          <span className="inline-block mt-2 text-[10px] font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">
-            Harmonic Center
+          <span className="inline-block mt-1.5 text-[11px] font-mono text-ink-muted">
+            Harmonic center
           </span>
         </div>
 
-        {/* Tempo (BPM) with live metronome pulse */}
-        <div className="group bg-zinc-950/60 hover:bg-zinc-950/90 border border-white/[0.06] hover:border-rose-500/30 rounded-lg p-3.5 transition-all">
-          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
-            <span className="text-[11px] font-mono font-medium uppercase tracking-wider">
-              Tempo
-            </span>
-            <div
-              className={`p-1 rounded transition-colors duration-100 ${
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+          <div className="flex items-center justify-between text-ink-secondary mb-1.5">
+            <span className="text-xs font-medium">Tempo</span>
+            <Activity
+              className={`w-3.5 h-3.5 transition-colors ${
                 activePulse
-                  ? "bg-rose-500 text-white scale-110 shadow-md shadow-rose-500/40"
-                  : "bg-rose-500/10 text-rose-400"
+                  ? "text-emerald-500 scale-110"
+                  : "text-ink-muted"
               }`}
-            >
-              <Activity className="w-3.5 h-3.5" />
-            </div>
+              aria-hidden="true"
+            />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-100 font-mono tracking-tight group-hover:text-rose-300 transition-colors">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight">
               {metadata.bpm}
             </span>
-            <span className="text-xs font-mono text-zinc-400">BPM</span>
+            <span className="text-xs font-mono text-ink-muted">BPM</span>
           </div>
-          <div className="mt-2 flex items-center gap-1.5">
+          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-mono text-ink-muted">
             <span
-              className={`w-1.5 h-1.5 rounded-full transition-all duration-100 ${
-                activePulse ? "bg-rose-400 scale-125" : "bg-zinc-700"
+              className={`w-1.5 h-1.5 rounded-full ${
+                activePulse ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600"
               }`}
             />
-            <span className="text-[10px] font-mono text-zinc-400">
-              {isPlaying ? "Beat Pulse Active" : "Metronome Ready"}
-            </span>
+            <span>{isPlaying ? "Pulse active" : "Metronome ready"}</span>
           </div>
         </div>
 
-        {/* Time Signature */}
-        <div className="group bg-zinc-950/60 hover:bg-zinc-950/90 border border-white/[0.06] hover:border-indigo-500/30 rounded-lg p-3.5 transition-all">
-          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
-            <span className="text-[11px] font-mono font-medium uppercase tracking-wider">
-              Time Signature
-            </span>
-            <div className="p-1 rounded bg-indigo-500/10 text-indigo-400">
-              <Music className="w-3.5 h-3.5" />
-            </div>
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+          <div className="flex items-center justify-between text-ink-secondary mb-1.5">
+            <span className="text-xs font-medium">Time Signature</span>
+            <Music className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-100 font-mono tracking-tight group-hover:text-indigo-300 transition-colors">
-              {metadata.time_signature}
-            </span>
+          <div className="text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight">
+            {metadata.time_signature}
           </div>
-          <span className="inline-block mt-2 text-[10px] font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">
-            Standard Meter
+          <span className="inline-block mt-1.5 text-[11px] font-mono text-ink-muted">
+            Detected meter
           </span>
         </div>
 
-        {/* Duration */}
-        <div className="group bg-zinc-950/60 hover:bg-zinc-950/90 border border-white/[0.06] hover:border-emerald-500/30 rounded-lg p-3.5 transition-all">
-          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
-            <span className="text-[11px] font-mono font-medium uppercase tracking-wider">
-              Duration
-            </span>
-            <div className="p-1 rounded bg-emerald-500/10 text-emerald-400">
-              <Clock className="w-3.5 h-3.5" />
-            </div>
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+          <div className="flex items-center justify-between text-ink-secondary mb-1.5">
+            <span className="text-xs font-medium">Duration</span>
+            <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-100 font-mono tracking-tight group-hover:text-emerald-300 transition-colors">
-              {formatDuration(metadata.duration)}
-            </span>
+          <div className="text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight">
+            {formatDuration(metadata.duration)}
           </div>
-          <span className="inline-block mt-2 text-[10px] font-mono text-zinc-400">
-            {metadata.duration.toFixed(1)}s total audio
+          <span className="inline-block mt-1.5 text-[11px] font-mono tabular-nums text-ink-muted">
+            {metadata.duration.toFixed(1)}s total
           </span>
         </div>
       </div>

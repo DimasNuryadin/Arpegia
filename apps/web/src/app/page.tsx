@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { Navbar, TopLevelStudioMode } from "../components/Navbar";
 import { LiveMicStudio } from "../components/LiveMicStudio";
 import { AudioUpload } from "../components/AudioUpload";
@@ -25,20 +25,19 @@ import {
 import { MOCK_ANALYSIS_RESPONSE, PRESET_TRACKS } from "../lib/mock-data";
 import { applyTablatureUpdate } from "../lib/tab-utils";
 import { api } from "../lib/api";
+import { useTheme } from "../lib/theme";
 import {
-  Sparkles,
   Music2,
   FileText,
-  Sliders,
   Layers,
   Activity,
   Play,
-  RotateCcw,
   Upload,
-  Cpu,
   Clock,
   KeyRound,
-  CheckCircle,
+  CheckCircle2,
+  Info,
+  X,
 } from "lucide-react";
 
 export type StudioSubTab =
@@ -48,6 +47,8 @@ export type StudioSubTab =
   | "intelligence";
 
 export default function Home() {
+  const { theme, toggleTheme } = useTheme();
+
   // Application State
   const [studioMode, setStudioMode] = useState<TopLevelStudioMode>("upload_analysis");
   const [subTab, setSubTab] = useState<StudioSubTab>("tablature");
@@ -55,7 +56,6 @@ export default function Home() {
   const [mockMode, setMockMode] = useState<boolean>(
     process.env.NEXT_PUBLIC_USE_MOCK === "true"
   );
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [analysisData, setAnalysisData] =
     useState<AnalysisResponse>(MOCK_ANALYSIS_RESPONSE);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -70,7 +70,7 @@ export default function Home() {
     null
   );
 
-  // Synchronized Playback Time & Seek State between AudioPlayerTimeline and TablatureViewer
+  // Synchronized Playback Time & Seek State
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [seekRequest, setSeekRequest] = useState<{
@@ -84,19 +84,6 @@ export default function Home() {
     progress: 0,
     stage: "idle",
   });
-
-  // Sync HTML root class for Light / Dark Mode
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const html = document.documentElement;
-    if (theme === "light") {
-      html.classList.remove("dark");
-      html.classList.add("light");
-    } else {
-      html.classList.remove("light");
-      html.classList.add("dark");
-    }
-  }, [theme]);
 
   // Resolve currently active arrangement variation and tablature data
   const activeArrangement = useMemo(() => {
@@ -125,7 +112,7 @@ export default function Home() {
     return sum / analysisData.chords.length;
   }, [analysisData.chords]);
 
-  // Handle file selection and analysis (POST /api/v1/analyze?async_mode=true)
+  // Handle file selection and analysis
   const handleFileSelected = useCallback(
     async (file: File) => {
       setUploadedFile(file);
@@ -134,14 +121,14 @@ export default function Home() {
         isUploading: true,
         progress: 0,
         stage: "uploading",
-        errorMessage: `Uploading "${file.name}" to neural backend...`,
+        errorMessage: `Uploading "${file.name}" to backend…`,
         transport: mockMode ? "mock" : "websocket",
         currentEvent: null,
       });
 
       try {
         const response = await api.analyzeAudio(file, {
-          mockMode: mockMode,
+          mockMode,
           onProgress: (percent, stageText, event) => {
             setUploadState((prev) => ({
               ...prev,
@@ -168,7 +155,6 @@ export default function Home() {
           },
         });
 
-        // Brief delay for the user to perceive completion
         await new Promise((resolve) => setTimeout(resolve, 350));
 
         setAnalysisData(response);
@@ -184,7 +170,7 @@ export default function Home() {
           stage: "completed",
         }));
         setStatusNotice(
-          `AI Pipeline Complete: Transcribed "${file.name}" (${response.chords.length} chords, ${response.tablature.measures.length} measures)`
+          `Transcribed "${file.name}" (${response.chords.length} chords, ${response.tablature.measures.length} measures)`
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Analysis failed";
@@ -201,7 +187,7 @@ export default function Home() {
     [mockMode]
   );
 
-  // 1-Click Simulation of the 5-Stage AI Pipeline Tracker
+  // 1-Click Simulation of the 5-Stage Pipeline Tracker
   const handleSimulatePipeline = useCallback(async () => {
     const mockFile = new File(
       ["simulated guitar audio stream"],
@@ -227,7 +213,7 @@ export default function Home() {
           ),
         }));
         setStatusNotice(
-          `Updated note in arrangement "${activeArrangement?.title || activeArrangementId}".`
+          `Updated note in "${activeArrangement?.title || activeArrangementId}".`
         );
         return;
       }
@@ -250,7 +236,7 @@ export default function Home() {
     [analysisData, mockMode, activeArrangementId, activeArrangement]
   );
 
-  // Handle AI Arrangement Generation
+  // Handle Arrangement Generation
   const handleGenerateArrangement = useCallback(
     async (request: ArrangementRequest) => {
       const result = await api.generateArrangement(
@@ -334,7 +320,7 @@ export default function Home() {
       setSelectedVoicingChord(preset.chords[0].chord);
     }
     setStatusNotice(
-      `Loaded preset: "${preset.metadata.filename}" (${preset.tablature.measures.length} measures)`
+      `Loaded "${preset.metadata.filename}" (${preset.tablature.measures.length} measures)`
     );
   };
 
@@ -359,14 +345,15 @@ export default function Home() {
   }, []);
 
   return (
-    <div
-      className={`min-h-screen flex flex-col font-sans transition-colors ${
-        theme === "light"
-          ? "theme-light bg-[#f8fafc] text-zinc-900"
-          : "theme-dark bg-[#090b0e] text-zinc-100"
-      }`}
-    >
-      {/* Studio Header */}
+    <div className="min-h-dvh flex flex-col bg-canvas text-ink-primary transition-colors">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-ink-primary focus:text-canvas focus:text-xs focus:font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+      >
+        Skip to main content
+      </a>
+
+      {/* Studio Header + Mobile PWA Bottom Bar */}
       <Navbar
         currentMode={studioMode}
         onSelectMode={(mode) => setStudioMode(mode)}
@@ -375,43 +362,48 @@ export default function Home() {
           setMockMode(val);
           setStatusNotice(
             val
-              ? "Switched to Mock Engine (High-fidelity local simulation)"
+              ? "Switched to Mock Engine (local simulation)"
               : `Switched to Live API (${api.getApiUrl()})`
           );
         }}
         onLoadPreset={handleLoadPreset}
         isProcessing={uploadState.isUploading}
         theme={theme}
-        onToggleTheme={() =>
-          setTheme((prev) => (prev === "dark" ? "light" : "dark"))
-        }
+        onToggleTheme={toggleTheme}
       />
 
       {/* Main Studio Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
+      <main
+        id="main-content"
+        className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 md:pb-8 space-y-4 sm:space-y-5"
+      >
         {/* Status / Feedback Banner */}
         {statusNotice && (
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs font-mono text-amber-200 animate-in fade-in duration-150">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-              <span>{statusNotice}</span>
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-600/25 dark:border-emerald-500/30 text-xs text-emerald-800 dark:text-emerald-200"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" aria-hidden="true" />
+              <span className="font-mono truncate">{statusNotice}</span>
             </div>
             <button
+              type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-amber-400/80 hover:text-white cursor-pointer px-1 text-sm leading-none"
+              aria-label="Dismiss notification"
+              className="p-1 rounded-md text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 cursor-pointer flex-shrink-0"
             >
-              ✕
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {/* Mode 1: Tab & Score Studio (AlphaTab + ASCII Reader) */}
+        {/* Mode 1: Tab & Score Studio */}
         {studioMode === "tab_reader" ? (
-          <section
-            aria-label="Guitar Tab Reader and Playback Studio"
-            className="animate-in fade-in duration-200"
-          >
+          <section aria-label="Guitar Tab Reader and Playback Studio">
             <TabReaderStudio
+              theme={theme}
               onSendToArrangement={(tab, title) => {
                 setAnalysisData((prev) => ({
                   ...prev,
@@ -419,21 +411,18 @@ export default function Home() {
                   tablature: tab,
                 }));
                 setStudioMode("upload_analysis");
-                setStatusNotice(`Imported "${title}" into AI Studio Analysis`);
+                setStatusNotice(`Imported "${title}" into Transcribe workspace`);
               }}
             />
           </section>
         ) : studioMode === "stem_splitter" ? (
           /* Mode 2: Stem Splitter & Multi-Track Mixer */
-          <section
-            aria-label="AI Stem Splitter and Multi-Track Mixer"
-            className="animate-in fade-in duration-200"
-          >
+          <section aria-label="Stem Splitter and Multi-Track Mixer">
             <StemSplitterStudio
               initialFile={uploadedFile}
               onSendToTabReader={(title) => {
                 setStudioMode("tab_reader");
-                setStatusNotice(`Ready to transcribe isolated guitar stem: "${title}"`);
+                setStatusNotice(`Ready to transcribe guitar stem: "${title}"`);
               }}
             />
           </section>
@@ -442,10 +431,7 @@ export default function Home() {
           <LiveMicStudio mockMode={mockMode} />
         ) : uploadState.isUploading ? (
           /* Pipeline Processing Stepper */
-          <section
-            aria-label="Real-Time AI Pipeline Progress Stepper"
-            className="animate-in fade-in duration-200 space-y-4"
-          >
+          <section aria-label="Audio Pipeline Progress Tracker" className="space-y-4">
             <PipelineProgressTracker
               progressEvent={uploadState.currentEvent}
               overallPercent={uploadState.progress}
@@ -463,23 +449,22 @@ export default function Home() {
             />
           </section>
         ) : (
-          /* Mode 4: AI Transcribe & Workspace Tabs */
-          <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-200">
-            {/* Optional Collapsible Audio Upload Zone */}
+          /* Mode 4: Audio Transcribe Workspace */
+          <div className="space-y-4 sm:space-y-5">
+            {/* Collapsible Audio Upload Zone */}
             {showUploadZone && (
-              <section
-                aria-label="Audio Upload Zone"
-                className="animate-in fade-in duration-200"
-              >
-                <div className="flex items-center justify-between pb-2">
-                  <span className="text-xs font-mono font-medium text-zinc-400">
-                    Upload Audio File (.MP3, .WAV)
+              <section aria-label="Audio Upload Zone" className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-ink-secondary">
+                    Upload Audio File (.mp3, .wav)
                   </span>
                   <button
+                    type="button"
                     onClick={() => setShowUploadZone(false)}
-                    className="text-xs font-mono text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink-primary cursor-pointer"
                   >
-                    Close Dropzone ✕
+                    <span>Close</span>
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
                 <AudioUpload
@@ -495,65 +480,72 @@ export default function Home() {
               </section>
             )}
 
-            {/* 1. Track Deck Header (Unified Status & Action Bar) */}
-            <div className="rounded-xl border border-white/[0.08] bg-zinc-900/60 p-3 sm:p-4 backdrop-blur-md">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                {/* Left: Song Meta Pills */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-800/80 border border-white/[0.06] text-xs font-mono text-zinc-200">
-                    <Music2 className="w-3.5 h-3.5 text-amber-400" />
+            {/* 1. Track Deck Header */}
+            <div className="studio-card rounded-xl p-3.5 sm:p-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                {/* Left: Track identity & key telemetry */}
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-elevated border border-border-subtle text-xs font-mono text-ink-primary min-w-0 max-w-full">
+                    <Music2
+                      className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0"
+                      aria-hidden="true"
+                    />
                     <span className="font-semibold truncate max-w-[180px] sm:max-w-xs">
                       {uploadedFile?.name || analysisData.metadata.filename}
                     </span>
                   </div>
 
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950/60 border border-white/[0.06] text-xs font-mono text-amber-300">
-                    <KeyRound className="w-3 h-3 text-amber-400" />
-                    {analysisData.metadata.key}
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-inset border border-border-subtle text-xs font-mono tabular-nums text-ink-secondary">
+                    <KeyRound className="w-3 h-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <span className="text-ink-primary font-medium">{analysisData.metadata.key}</span>
                   </span>
 
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950/60 border border-white/[0.06] text-xs font-mono text-zinc-300">
-                    <Activity className="w-3 h-3 text-sky-400" />
-                    {Math.round(analysisData.metadata.bpm)} BPM
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-inset border border-border-subtle text-xs font-mono tabular-nums text-ink-secondary">
+                    <Activity className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                    <span>{Math.round(analysisData.metadata.bpm)} BPM</span>
                   </span>
 
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950/60 border border-white/[0.06] text-xs font-mono text-zinc-300">
-                    <Clock className="w-3 h-3 text-zinc-400" />
-                    {Math.floor(analysisData.metadata.duration / 60)}:
-                    {Math.floor(analysisData.metadata.duration % 60)
-                      .toString()
-                      .padStart(2, "0")}
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-inset border border-border-subtle text-xs font-mono tabular-nums text-ink-secondary">
+                    <Clock className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                    <span>
+                      {Math.floor(analysisData.metadata.duration / 60)}:
+                      {Math.floor(analysisData.metadata.duration % 60)
+                        .toString()
+                        .padStart(2, "0")}
+                    </span>
                   </span>
 
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950/60 border border-white/[0.06] text-xs font-mono text-emerald-400">
-                    <CheckCircle className="w-3 h-3" />
-                    {(averageConfidence * 100).toFixed(0)}% AI Conf
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-600/20 dark:border-emerald-500/25 text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    <span>{(averageConfidence * 100).toFixed(0)}% conf</span>
                   </span>
                 </div>
 
-                {/* Right: Quick Action Triggers */}
-                <div className="flex items-center gap-2">
+                {/* Right: Primary Workspace Actions */}
+                <div className="flex items-center gap-2 flex-shrink-0">
                   <button
+                    type="button"
                     onClick={() => setShowUploadZone((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-zinc-800/80 hover:bg-zinc-700 text-xs font-mono text-zinc-200 transition-all active:scale-[0.98] cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-border-strong bg-elevated hover:bg-surface text-xs font-medium text-ink-primary transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
                   >
-                    <Upload className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{showUploadZone ? "Hide Upload" : "Upload File"}</span>
+                    <Upload className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+                    <span>{showUploadZone ? "Hide Upload" : "Upload Audio"}</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={handleSimulatePipeline}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-mono font-medium text-amber-300 transition-all active:scale-[0.98] cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-lg bg-ink-primary text-canvas hover:opacity-90 text-xs font-semibold transition-opacity active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
                   >
-                    <Play className="w-3 h-3 fill-current" />
-                    <span className="hidden sm:inline">Simulate AI Pipeline</span>
-                    <span className="sm:hidden">Simulate</span>
+                    <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                    <span className="hidden sm:inline">Run Pipeline Demo</span>
+                    <span className="sm:hidden">Run Demo</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* 2. Audio Player Timeline (Scrubber & Synchronized Chords) */}
+            {/* 2. Audio Player Timeline */}
             <section aria-label="Audio Player and Synchronized Chord Timeline">
               <AudioPlayerTimeline
                 chords={analysisData.chords}
@@ -570,78 +562,104 @@ export default function Home() {
               />
             </section>
 
-            {/* 3. Modern Workspace Sub-Tabs Switcher (Anti-Slop Segmented Bar) */}
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-1">
-              <div className="flex items-center gap-1 bg-zinc-900/80 border border-white/[0.08] rounded-lg p-0.5">
+            {/* 3. Workspace Sub-Tabs Switcher (Overflow-Safe Segmented Bar) */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 border-b border-border-subtle pb-2.5">
+              <div
+                role="tablist"
+                aria-label="Transcription workspace views"
+                className="flex items-center gap-1 bg-inset border border-border-subtle rounded-lg p-1 overflow-x-auto no-scrollbar touch-pan-x max-w-full"
+              >
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={subTab === "tablature"}
                   onClick={() => setSubTab("tablature")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-md text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors active:scale-[0.98] cursor-pointer ${
                     subTab === "tablature"
-                      ? "bg-zinc-800 text-zinc-100 border border-white/[0.08] shadow-sm font-semibold"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                      : "text-ink-secondary hover:text-ink-primary border border-transparent"
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Tablature &amp; Notation</span>
+                  <FileText className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span>Tablature</span>
                 </button>
 
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={subTab === "arrangements"}
                   onClick={() => setSubTab("arrangements")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-md text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors active:scale-[0.98] cursor-pointer ${
                     subTab === "arrangements"
-                      ? "bg-zinc-800 text-zinc-100 border border-white/[0.08] shadow-sm font-semibold"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                      : "text-ink-secondary hover:text-ink-primary border border-transparent"
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 text-sky-400" />
-                  <span>AI Arrangement Studio</span>
-                  <span className="rounded bg-zinc-700 px-1 py-0.2 text-[9px] font-mono text-zinc-300">
+                  <Layers className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                  <span>Arrangements</span>
+                  <span className="rounded bg-elevated px-1.5 py-px text-[10px] font-mono tabular-nums text-ink-secondary">
                     {(analysisData.arrangements || []).length}
                   </span>
                 </button>
 
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={subTab === "fretboard"}
                   onClick={() => setSubTab("fretboard")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-md text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors active:scale-[0.98] cursor-pointer ${
                     subTab === "fretboard"
-                      ? "bg-zinc-800 text-zinc-100 border border-white/[0.08] shadow-sm font-semibold"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                      : "text-ink-secondary hover:text-ink-primary border border-transparent"
                   }`}
                 >
-                  <Music2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <Music2 className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
                   <span>Fretboard &amp; Voicings</span>
                 </button>
 
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={subTab === "intelligence"}
                   onClick={() => setSubTab("intelligence")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-medium transition-all active:scale-[0.98] cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-md text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors active:scale-[0.98] cursor-pointer ${
                     subTab === "intelligence"
-                      ? "bg-zinc-800 text-zinc-100 border border-white/[0.08] shadow-sm font-semibold"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                      : "text-ink-secondary hover:text-ink-primary border border-transparent"
                   }`}
                 >
-                  <Activity className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Song Intelligence</span>
+                  <Activity className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                  <span>Song Details</span>
                 </button>
               </div>
 
-              <div className="hidden lg:flex items-center gap-2 text-xs font-mono text-zinc-500">
-                <span>Chord: <strong className="text-amber-400">{selectedVoicingChord}</strong></span>
-                <span>•</span>
-                <span>Tuning: <strong className="text-zinc-300">{(analysisData.tablature?.tuning || ["E2","A2","D3","G3","B3","E4"]).join(" ")}</strong></span>
+              <div className="hidden lg:flex items-center gap-3 text-xs font-mono text-ink-muted">
+                <span>
+                  Chord:{" "}
+                  <strong className="text-ink-primary">{selectedVoicingChord}</strong>
+                </span>
+                <span aria-hidden="true">/</span>
+                <span>
+                  Tuning:{" "}
+                  <strong className="text-ink-secondary">
+                    {(
+                      analysisData.tablature?.tuning || [
+                        "E2",
+                        "A2",
+                        "D3",
+                        "G3",
+                        "B3",
+                        "E4",
+                      ]
+                    ).join(" ")}
+                  </strong>
+                </span>
               </div>
             </div>
 
             {/* 4. Active Sub-Tab Content Deck */}
             {subTab === "tablature" && (
-              <section
-                aria-label="Interactive Guitar Tablature Viewer and Editor"
-                className="animate-in fade-in duration-150"
-              >
+              <section aria-label="Interactive Guitar Tablature Viewer and Editor">
                 <TablatureViewer
                   jobId={analysisData.job_id}
                   filename={analysisData.metadata.filename}
@@ -658,10 +676,7 @@ export default function Home() {
             )}
 
             {subTab === "arrangements" && (
-              <section
-                aria-label="AI Guitar Arrangement Studio Panel"
-                className="animate-in fade-in duration-150"
-              >
+              <section aria-label="Guitar Arrangement Studio Panel">
                 <ArrangementStudioPanel
                   jobId={analysisData.job_id}
                   originalTablature={analysisData.tablature}
@@ -675,13 +690,11 @@ export default function Home() {
             )}
 
             {subTab === "fretboard" && (
-              <div className="space-y-4 animate-in fade-in duration-150">
-                {/* 12-Fret Horizontal Fretboard Neck Visualizer */}
+              <div className="space-y-4">
                 <section aria-label="Full Guitar Fretboard Neck Visualizer">
                   <GuitarFretboard chordName={selectedVoicingChord || "G"} />
                 </section>
 
-                {/* Two-Column Studio Section: Improvisation Coach + Chord Voicing Diagram */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                   <section
                     className="lg:col-span-2"
@@ -698,7 +711,7 @@ export default function Home() {
 
                   <section
                     className="lg:col-span-1"
-                    aria-label="SVG Guitar Chord Voicing Diagram"
+                    aria-label="Guitar Chord Voicing Diagram"
                   >
                     <ChordVoicingDiagram
                       selectedChordName={selectedVoicingChord || "G"}
@@ -714,8 +727,7 @@ export default function Home() {
             )}
 
             {subTab === "intelligence" && (
-              <div className="space-y-4 animate-in fade-in duration-150">
-                {/* Song Metadata Summary Card */}
+              <div className="space-y-4">
                 <section aria-label="Song Metadata Summary">
                   <MetadataCard
                     metadata={analysisData.metadata}
@@ -725,12 +737,11 @@ export default function Home() {
                   />
                 </section>
 
-                {/* Pipeline Diagnostics Details */}
                 {uploadState.currentEvent && uploadState.currentEvent.steps && (
-                  <div className="rounded-xl border border-white/[0.08] bg-zinc-900/60 p-4">
-                    <h3 className="text-xs font-mono font-semibold text-zinc-300 mb-3 flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                      5-Stage Neural Pipeline Execution Details
+                  <div className="studio-card rounded-xl p-4">
+                    <h3 className="text-xs font-semibold text-ink-primary mb-3 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      5-Stage Audio Pipeline Execution Details
                     </h3>
                     <PipelineProgressTracker
                       progressEvent={uploadState.currentEvent}
@@ -749,28 +760,26 @@ export default function Home() {
         )}
       </main>
 
-      {/* Studio Footer */}
-      <footer className="border-t border-white/[0.08] bg-zinc-950/80 py-3.5 mt-8 pb-safe">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-zinc-500 text-center sm:text-left">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0 animate-pulse" />
-            <span className="text-zinc-300 font-medium">Arpegia Studio</span>
-            <span className="text-zinc-700 hidden sm:inline">•</span>
-            <span className="hidden md:inline text-zinc-400">
-              Anti-Slop Professional DAW Architecture • 60fps Edge DSP
+      {/* Desktop Studio Footer (Hidden behind bottom nav on small mobile to stay clean) */}
+      <footer className="hidden md:block border-t border-border-subtle bg-surface/60 py-3">
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 flex items-center justify-between gap-4 text-xs font-mono text-ink-muted">
+          <div className="flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span translate="no" className="text-ink-secondary font-medium">
+              Arpegia Studio
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+          <div className="flex items-center gap-3 text-[11px]">
             <span>
-              API:{" "}
-              <code className="text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-white/[0.06]">
+              API{" "}
+              <code className="text-ink-secondary bg-elevated px-1.5 py-0.5 rounded border border-border-subtle">
                 {api.getHttpBaseUrl()}
               </code>
             </span>
             <span>
-              WS:{" "}
-              <code className="text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-white/[0.06]">
+              WS{" "}
+              <code className="text-ink-secondary bg-elevated px-1.5 py-0.5 rounded border border-border-subtle">
                 {api.getWsBaseUrl()}/ws/live-chord
               </code>
             </span>

@@ -23,7 +23,6 @@ import {
   Check,
   X,
   ArrowUpDown,
-  Sparkles,
   Loader2,
 } from "lucide-react";
 
@@ -78,9 +77,7 @@ export function InteractiveTabEditor({
     selectedNote?.technique ?? "normal"
   );
   const [voice, setVoice] = useState<VoiceRole>(
-    selectedNote
-      ? resolveNoteVoice(selectedNote)
-      : "melody"
+    selectedNote ? resolveNoteVoice(selectedNote) : "melody"
   );
   const [editCapo, setEditCapo] = useState<number>(capo);
   const [editDifficulty, setEditDifficulty] =
@@ -132,29 +129,29 @@ export function InteractiveTabEditor({
 
   return (
     <div
-      className="w-full rounded-xl bg-slate-950/90 border border-amber-500/40 p-4 shadow-2xl space-y-4 animate-in fade-in duration-150"
+      className="w-full rounded-xl bg-inset border border-border-strong p-4 space-y-4"
       aria-label="Interactive Tab Note Editor"
     >
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30">
-            <Sliders className="w-4 h-4" />
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
+        <div className="flex items-center gap-2.5">
+          <div className="p-1.5 rounded-lg bg-elevated text-emerald-600 dark:text-emerald-400 border border-border-subtle">
+            <Sliders className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider font-mono text-amber-300">
-                Interactive Note Editor
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-xs font-semibold text-ink-primary">
+                Note Editor
               </h4>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">
-                ID: {selectedNote.id}
-                {measureNumber ? ` • Measure #${measureNumber}` : ""}
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface text-ink-secondary border border-border-subtle">
+                {selectedNote.id}
+                {measureNumber ? ` · Bar ${measureNumber}` : ""}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 font-mono">
-              Onset: {selectedNote.start_time.toFixed(2)}s • Duration:{" "}
-              {selectedNote.duration.toFixed(2)}s • Resulting Pitch:{" "}
-              <strong className="text-emerald-400">
+            <p className="text-[11px] text-ink-muted font-mono tabular-nums mt-0.5">
+              Onset {selectedNote.start_time.toFixed(2)}s · Duration{" "}
+              {selectedNote.duration.toFixed(2)}s · Pitch{" "}
+              <strong className="text-emerald-700 dark:text-emerald-400">
                 {computedPitch.note_name} (MIDI {computedPitch.midi})
               </strong>
             </p>
@@ -165,32 +162,33 @@ export function InteractiveTabEditor({
           <button
             type="button"
             onClick={() => handleAuditionPreview()}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/25 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface hover:bg-elevated text-ink-primary border border-border-subtle transition-colors cursor-pointer"
           >
-            <Volume2 className="w-3.5 h-3.5" />
-            <span>Audition Pitch</span>
+            <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>Audition</span>
           </button>
           <button
             type="button"
             onClick={onClose}
             title="Close Note Editor"
-            className="p-1.5 rounded-lg bg-slate-900 text-slate-400 hover:text-white border border-slate-800 cursor-pointer"
+            aria-label="Close Note Editor"
+            className="p-1.5 rounded-lg bg-surface text-ink-muted hover:text-ink-primary border border-border-subtle cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Editor Controls Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* 1. String Selection (1 to 6) */}
-        <div className="space-y-2 bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {/* 1. String Selection */}
+        <div className="space-y-2 bg-surface border border-border-subtle rounded-lg p-3">
           <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-300 font-semibold flex items-center gap-1">
-              <ArrowUpDown className="w-3.5 h-3.5 text-amber-400" />
-              Guitar String (1–6)
+            <span className="text-ink-secondary font-medium flex items-center gap-1">
+              <ArrowUpDown className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+              String (1–6)
             </span>
-            <span className="text-amber-400 font-bold">
+            <span className="text-ink-primary font-semibold">
               String {stringNum}
             </span>
           </div>
@@ -208,33 +206,25 @@ export function InteractiveTabEditor({
                     handleAuditionPreview(s, fret, technique, editCapo);
                   }}
                   title={STRING_DESCRIPTIONS[s]}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-mono font-semibold border transition-all cursor-pointer flex items-center justify-between ${
+                  className={`min-h-[34px] px-2 py-1 rounded-md text-xs font-mono font-semibold border transition-colors cursor-pointer flex items-center justify-between ${
                     isSelected
-                      ? "bg-amber-500 text-slate-950 border-amber-300 shadow-md"
-                      : "bg-slate-950/80 text-slate-300 border-slate-800 hover:border-slate-700"
+                      ? "bg-ink-primary text-canvas border-ink-primary"
+                      : "bg-inset text-ink-secondary border-border-subtle hover:border-border-strong hover:text-ink-primary"
                   }`}
                 >
                   <span>S{s}</span>
-                  <span
-                    className={`text-[10px] ${
-                      isSelected ? "text-slate-900" : "text-slate-500"
-                    }`}
-                  >
-                    {openName}
-                  </span>
+                  <span className="text-[10px] opacity-75">{openName}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* 2. Fret Position (0 to 24) */}
-        <div className="space-y-2 bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+        {/* 2. Fret Position */}
+        <div className="space-y-2 bg-surface border border-border-subtle rounded-lg p-3">
           <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-300 font-semibold">
-              Fret Position (0–24)
-            </span>
-            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">
+            <span className="text-ink-secondary font-medium">Fret (0–24)</span>
+            <span className="px-2 py-0.5 rounded bg-elevated text-ink-primary border border-border-subtle font-semibold tabular-nums">
               Fret {fret} {fret === 0 ? "(Open)" : ""}
             </span>
           </div>
@@ -254,10 +244,10 @@ export function InteractiveTabEditor({
               setFret(nextFret);
               handleAuditionPreview(stringNum, nextFret, technique, editCapo);
             }}
-            className="w-full h-2 bg-slate-800 accent-amber-500 rounded-lg cursor-pointer"
+            className="w-full h-1.5 accent-emerald-500 rounded-lg cursor-pointer"
           />
 
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1">
               {[0, 3, 5, 7, 10, 12].map((quickFret) => (
                 <button
@@ -274,8 +264,8 @@ export function InteractiveTabEditor({
                   }}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
                     fret === quickFret
-                      ? "bg-amber-500 text-slate-950 border-amber-400 font-bold"
-                      : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
+                      ? "bg-ink-primary text-canvas border-ink-primary font-bold"
+                      : "bg-inset text-ink-secondary border-border-subtle hover:text-ink-primary"
                   }`}
                 >
                   {quickFret}
@@ -291,7 +281,7 @@ export function InteractiveTabEditor({
                   setFret(next);
                   handleAuditionPreview(stringNum, next, technique, editCapo);
                 }}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono cursor-pointer"
+                className="px-2 py-0.5 rounded bg-elevated hover:bg-inset text-ink-primary text-xs font-mono border border-border-subtle cursor-pointer"
               >
                 -1
               </button>
@@ -308,7 +298,7 @@ export function InteractiveTabEditor({
                   );
                   setFret(val);
                 }}
-                className="w-12 text-center bg-slate-950 border border-slate-700 rounded py-0.5 text-xs font-mono text-amber-300"
+                className="w-12 text-center bg-inset border border-border-subtle rounded py-0.5 text-xs font-mono text-ink-primary tabular-nums"
               />
               <button
                 type="button"
@@ -317,7 +307,7 @@ export function InteractiveTabEditor({
                   setFret(next);
                   handleAuditionPreview(stringNum, next, technique, editCapo);
                 }}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono cursor-pointer"
+                className="px-2 py-0.5 rounded bg-elevated hover:bg-inset text-ink-primary text-xs font-mono border border-border-subtle cursor-pointer"
               >
                 +1
               </button>
@@ -325,19 +315,16 @@ export function InteractiveTabEditor({
           </div>
         </div>
 
-        {/* 3. Articulation Technique & Tab Metadata */}
-        <div className="space-y-2 bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+        {/* 3. Technique, Voice & Capo */}
+        <div className="space-y-2 bg-surface border border-border-subtle rounded-lg p-3">
           <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-300 font-semibold flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-              Technique
-            </span>
-            <span className="text-purple-300 font-bold">
+            <span className="text-ink-secondary font-medium">Technique</span>
+            <span className="text-ink-primary font-semibold">
               {getTechniqueLabel(technique)}
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1">
             {TECHNIQUES.map((tech) => {
               const isSelected = technique === tech;
               const sym = getTechniqueSymbol(tech);
@@ -349,10 +336,10 @@ export function InteractiveTabEditor({
                     setTechnique(tech);
                     handleAuditionPreview(stringNum, fret, tech, editCapo);
                   }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-mono font-medium border transition-all cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-mono border transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-purple-500 text-white border-purple-300 shadow-md"
-                      : "bg-slate-950/80 text-slate-300 border-slate-800 hover:border-slate-700"
+                      ? "bg-ink-primary text-canvas border-ink-primary font-semibold"
+                      : "bg-inset text-ink-secondary border-border-subtle hover:text-ink-primary"
                   }`}
                 >
                   {tech}
@@ -362,11 +349,10 @@ export function InteractiveTabEditor({
             })}
           </div>
 
-          {/* Polyphonic Voice Role Selector */}
-          <div className="space-y-1.5 pt-1.5 border-t border-slate-800/80">
+          <div className="space-y-1.5 pt-1.5 border-t border-border-subtle">
             <div className="flex items-center justify-between text-[11px] font-mono">
-              <span className="text-slate-400">Polyphonic Voice:</span>
-              <span className="text-amber-300 font-bold">
+              <span className="text-ink-muted">Voice</span>
+              <span className="text-ink-primary font-semibold">
                 {getVoiceLabel(voice)}
               </span>
             </div>
@@ -387,10 +373,10 @@ export function InteractiveTabEditor({
                         r
                       );
                     }}
-                    className={`px-1.5 py-1 rounded text-[10px] font-mono font-semibold border transition-all cursor-pointer capitalize ${
+                    className={`px-1 py-1 rounded text-[10px] font-mono font-medium border transition-colors cursor-pointer capitalize ${
                       isSelected
-                        ? "bg-amber-500 text-slate-950 border-amber-300"
-                        : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-inset text-ink-secondary border-border-subtle hover:text-ink-primary"
                     }`}
                   >
                     {r}
@@ -400,14 +386,13 @@ export function InteractiveTabEditor({
             </div>
           </div>
 
-          {/* Capo & Difficulty quick controls */}
-          <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800/80 text-[11px] font-mono">
-            <label className="flex items-center justify-between gap-1 text-slate-400">
-              <span>Capo:</span>
+          <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-border-subtle text-[11px] font-mono">
+            <label className="flex items-center justify-between gap-1 text-ink-muted">
+              <span>Capo</span>
               <select
                 value={editCapo}
                 onChange={(e) => setEditCapo(parseInt(e.target.value, 10) || 0)}
-                className="bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-slate-200"
+                className="bg-inset border border-border-subtle rounded px-1.5 py-0.5 text-ink-primary"
               >
                 {[0, 1, 2, 3, 4, 5, 6, 7].map((c) => (
                   <option key={c} value={c}>
@@ -417,14 +402,14 @@ export function InteractiveTabEditor({
               </select>
             </label>
 
-            <label className="flex items-center justify-between gap-1 text-slate-400">
-              <span>Tier:</span>
+            <label className="flex items-center justify-between gap-1 text-ink-muted">
+              <span>Tier</span>
               <select
                 value={editDifficulty}
                 onChange={(e) =>
                   setEditDifficulty(e.target.value as TabDifficulty)
                 }
-                className="bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-slate-200"
+                className="bg-inset border border-border-subtle rounded px-1.5 py-0.5 text-ink-primary"
               >
                 <option value="Beginner">Beginner</option>
                 <option value="Intermediate">Intermediate</option>
@@ -436,20 +421,16 @@ export function InteractiveTabEditor({
       </div>
 
       {/* Bottom Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-        <div className="text-[11px] font-mono text-slate-400">
-           Syncs via{" "}
-          <code className="text-amber-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
-            PUT /api/v1/analyze/&#123;job_id&#125;/tablature
-          </code>{" "}
-          with optimistic UI &amp; ASCII regeneration
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border-subtle">
+        <span className="text-[11px] font-mono text-ink-muted">
+          Optimistic edit with automatic ASCII regeneration
+        </span>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg text-xs font-mono text-slate-300 bg-slate-900 hover:bg-slate-800 border border-slate-800 cursor-pointer"
+            className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-ink-secondary bg-surface hover:bg-elevated border border-border-subtle cursor-pointer"
           >
             Cancel
           </button>
@@ -457,14 +438,14 @@ export function InteractiveTabEditor({
             type="button"
             disabled={isSaving}
             onClick={handleApplySave}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-mono font-bold bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 shadow-lg shadow-amber-500/20 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50"
           >
             {isSaving ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Check className="w-3.5 h-3.5" />
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
             )}
-            <span>Save Note Edit &amp; Update ASCII Tab</span>
+            <span>Save Note</span>
           </button>
         </div>
       </div>

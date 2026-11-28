@@ -11,7 +11,6 @@ import {
   Printer,
   Check,
   Loader2,
-  Sparkles,
 } from "lucide-react";
 
 export interface ExportHubBarProps {
@@ -25,36 +24,11 @@ const EXPORT_FORMATS: {
   format: ExportFormat;
   badge: string;
   icon: React.ComponentType<{ className?: string }>;
-  accentClass: string;
 }[] = [
-  {
-    format: "midi",
-    badge: ".mid",
-    icon: FileAudio,
-    accentClass:
-      "hover:border-amber-500/60 hover:bg-amber-500/10 text-amber-300",
-  },
-  {
-    format: "musicxml",
-    badge: ".musicxml",
-    icon: FileCode2,
-    accentClass:
-      "hover:border-sky-500/60 hover:bg-sky-500/10 text-sky-300",
-  },
-  {
-    format: "pdf",
-    badge: ".pdf",
-    icon: Printer,
-    accentClass:
-      "hover:border-rose-500/60 hover:bg-rose-500/10 text-rose-300",
-  },
-  {
-    format: "ascii",
-    badge: ".txt",
-    icon: FileText,
-    accentClass:
-      "hover:border-emerald-500/60 hover:bg-emerald-500/10 text-emerald-300",
-  },
+  { format: "midi", badge: ".mid", icon: FileAudio },
+  { format: "musicxml", badge: ".musicxml", icon: FileCode2 },
+  { format: "pdf", badge: ".pdf", icon: Printer },
+  { format: "ascii", badge: ".txt", icon: FileText },
 ];
 
 export function ExportHubBar({
@@ -83,64 +57,55 @@ export function ExportHubBar({
     }
   };
 
-  const queryPreview = `format=${selectedFormat}${
-    activeArrangementId ? `&arrangement_id=${activeArrangementId}` : ""
-  }`;
-
   return (
     <div
-      className="w-full rounded-xl bg-slate-950/80 border border-slate-800/90 p-3.5 space-y-3"
+      className="w-full rounded-xl bg-inset border border-border-subtle p-3.5 space-y-3"
       aria-label="Multi-Format Export Hub"
+      data-job-id={jobId}
+      data-arrangement-id={activeArrangementId || "original"}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-slate-200">
-            <Download className="w-3.5 h-3.5 text-amber-400" />
-            Multi-Format Export Hub
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+            <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            Export Hub
           </span>
-          <span className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-900 text-amber-300 border border-slate-800">
-            Target: {activeTitle}
+          <span className="px-2 py-0.5 text-[11px] font-mono rounded-md bg-surface text-ink-secondary border border-border-subtle truncate max-w-[240px]">
+            {activeTitle}
           </span>
-          <code className="hidden xl:inline-block text-[10px] font-mono text-slate-400 bg-slate-900/90 px-2 py-0.5 rounded border border-slate-800">
-            GET /api/v1/analyze/{jobId}/export?{queryPreview}
-          </code>
         </div>
 
-        {/* Quick Dropdown + Export CTA */}
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <select
             aria-label="Select Export Format"
             value={selectedFormat}
             onChange={(e) => setSelectedFormat(e.target.value as ExportFormat)}
-            className="flex-1 sm:flex-initial bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-[34px] bg-surface border border-border-subtle rounded-lg px-2.5 py-1 text-xs font-mono text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 cursor-pointer"
           >
-            <option value="midi">MIDI Sequence (.mid)</option>
+            <option value="midi">MIDI (.mid)</option>
             <option value="musicxml">MusicXML (.musicxml)</option>
             <option value="pdf">Printable Score (.pdf)</option>
-            <option value="ascii">ASCII Tablature (.txt)</option>
+            <option value="ascii">ASCII Tab (.txt)</option>
           </select>
 
           <button
             type="button"
             disabled={exportingFormat !== null}
             onClick={() => handleTriggerExport(selectedFormat)}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 shadow-md shadow-amber-500/20 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-ink-primary text-canvas hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap active:scale-[0.98]"
           >
             {exportingFormat === selectedFormat ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
             )}
-            <span>
-              Export
-            </span>
+            <span>Export</span>
           </button>
         </div>
       </div>
 
-      {/* 4 Direct Format Action Cards (MIDI, MusicXML, PDF, ASCII) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {EXPORT_FORMATS.map(({ format, badge, icon: Icon, accentClass }) => {
+        {EXPORT_FORMATS.map(({ format, badge, icon: Icon }) => {
           const spec = getExportFormatSpec(format);
           const isBusy = exportingFormat === format;
           const isDone = recentExport === format;
@@ -151,29 +116,29 @@ export function ExportHubBar({
               type="button"
               disabled={exportingFormat !== null}
               onClick={() => handleTriggerExport(format)}
-              className={`group flex flex-col justify-between p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 transition-all text-left cursor-pointer ${accentClass}`}
+              className="group flex flex-col justify-between p-2.5 rounded-lg bg-surface border border-border-subtle hover:border-border-strong hover:bg-elevated transition-colors text-left cursor-pointer active:scale-[0.98]"
             >
               <div className="flex items-center justify-between w-full gap-1">
                 <div className="flex items-center gap-1.5">
                   {isBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500" aria-hidden="true" />
                   ) : isDone ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
                   ) : (
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5 text-ink-secondary group-hover:text-ink-primary" aria-hidden="true" />
                   )}
-                  <span className="text-xs font-mono font-bold text-white">
+                  <span className="text-xs font-mono font-semibold text-ink-primary">
                     {format.toUpperCase()}
                   </span>
                 </div>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-inset text-ink-muted border border-border-subtle">
                   {badge}
                 </span>
               </div>
-              <p className="text-[10px] font-mono text-slate-400 mt-1 line-clamp-1">
+              <p className="text-[11px] text-ink-muted mt-1 line-clamp-1">
                 {isDone ? (
-                  <span className="text-emerald-300 inline-flex items-center gap-1">
-                    <Sparkles className="w-2.5 h-2.5" /> Downloaded!
+                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                    Downloaded
                   </span>
                 ) : (
                   spec.shortDesc

@@ -1,97 +1,157 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Arpegia Semantic Theme Tokens
+   Light Mode (:root) & True Dark Mode (.dark / [data-theme="dark"], default)
+   ========================================================================== */
 :root {
-  --background: #090b0e;
-  --foreground: #f4f4f5;
-  --bg-canvas: #090b0e;
-  --bg-surface: #11141a;
-  --bg-surface-elevated: #181c24;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-highlight: rgba(255, 255, 255, 0.16);
+  --bg-canvas: #f6f7f9;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eef0f4;
+  --bg-inset: #f1f3f7;
+
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+
+  --surface-shadow: 0 1px 2px rgba(9, 11, 14, 0.04);
+
+  /* Instrument & SVG tokens */
+  --gauge-track: #e2e8f0;
+  --gauge-hub-fill: #ffffff;
+  --gauge-hub-stroke: #94a3b8;
+  --fret-wood: #f1f5f9;
+  --fret-wire: #cbd5e1;
+  --fret-nut: #334155;
+  --fret-string: #64748b;
+  --fret-string-muted: #94a3b8;
+  --fret-inlay: rgba(100, 116, 139, 0.35);
+
+  --scrollbar-track: #f1f5f9;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
+
+  color-scheme: light;
 }
 
-html.light {
-  --background: #f8fafc;
-  --foreground: #09090b;
+.dark,
+[data-theme="dark"] {
+  --bg-canvas: #090b0e;
+  --bg-surface: #11141a;
+  --bg-elevated: #171b23;
+  --bg-inset: #0c0f14;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+
+  --ink-primary: #f4f4f5;
+  --ink-secondary: #a1a1aa;
+  --ink-muted: #71717a;
+
+  --surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+
+  /* Instrument & SVG tokens */
+  --gauge-track: #1f242d;
+  --gauge-hub-fill: #090b0e;
+  --gauge-hub-stroke: #3f3f46;
+  --fret-wood: #101318;
+  --fret-wire: #303744;
+  --fret-nut: #e4e4e7;
+  --fret-string: #71717a;
+  --fret-string-muted: #3f3f46;
+  --fret-inlay: rgba(161, 161, 170, 0.35);
+
+  --scrollbar-track: #090b0e;
+  --scrollbar-thumb: #27272a;
+  --scrollbar-thumb-hover: #3f3f46;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-inset: var(--bg-inset);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Base layout */
+html {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  -webkit-text-size-adjust: 100%;
+}
+
+[id] {
+  scroll-margin-top: 4.5rem;
+}
+
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
   overflow-x: hidden;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
-/* Light mode studio overrides so cards & headers look clean and high-contrast */
-.theme-light {
-  background-color: #f8fafc !important;
-  color: #09090b !important;
+/* Native select contrast on Windows dark & light modes */
+select,
+select option {
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
 }
 
-.theme-light header,
-.theme-light footer {
-  background-color: rgba(255, 255, 255, 0.95) !important;
-  border-color: #e4e4e7 !important;
-  color: #09090b !important;
+/* Surface helper */
+.studio-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--surface-shadow);
 }
 
-.theme-light .bg-zinc-900\/60,
-.theme-light .bg-zinc-900\/80,
-.theme-light .bg-zinc-900\/90,
-.theme-light .bg-slate-900\/80,
-.theme-light .bg-slate-900\/70 {
-  background-color: rgba(255, 255, 255, 0.98) !important;
-  border-color: #e4e4e7 !important;
-  box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.05) !important;
+.studio-inset {
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
 }
 
-.theme-light .bg-zinc-950,
-.theme-light .bg-zinc-950\/60,
-.theme-light .bg-zinc-950\/80,
-.theme-light .bg-slate-950\/60 {
-  background-color: #f4f4f5 !important;
-  border-color: #e4e4e7 !important;
-}
-
-.theme-light .text-white,
-.theme-light .text-zinc-100,
-.theme-light .text-slate-100 {
-  color: #09090b !important;
-}
-
-.theme-light .text-zinc-200,
-.theme-light .text-zinc-300,
-.theme-light .text-slate-200,
-.theme-light .text-slate-300 {
-  color: #27272a !important;
-}
-
-.theme-light .text-zinc-400,
-.theme-light .text-slate-400 {
-  color: #52525b !important;
-}
-
-/* Custom studio scrollbars (Clean & Minimal) */
+/* Minimal studio scrollbars */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090b0e;
+  background: var(--scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
-  border-radius: 3px;
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: var(--scrollbar-thumb-hover);
 }
 
-/* Hide scrollbar utility for mobile touch carousels */
+/* Hide scrollbar utility for horizontal strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -111,81 +171,89 @@ select,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Safe area inset helpers for modern smartphones */
+/* Safe area helpers for standalone PWA */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 1rem);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .pt-safe {
-  padding-top: env(safe-area-inset-top, 0rem);
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* Tactile micro-compression spring physics */
-.tactile-press {
-  transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.tactile-press:active {
-  transform: scale(0.98);
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ==========================================================================
-   Songsterr-Grade AlphaTab Dark Mode & Moving Playback Cursor
+   AlphaTab Score Canvas Theme Adaptation (Dark & Light Mode)
    ========================================================================== */
 .at-surface,
 .alphaTab,
 [data-alphatab] {
   background: transparent !important;
-  color: #f4f4f5 !important;
+  color: var(--ink-primary) !important;
 }
 
-/* Ensure SVG text, fret numbers, and glyphs render crisp white/zinc in dark mode */
-.at-surface svg text,
-.alphaTab svg text {
+.dark .at-surface svg text,
+.dark .alphaTab svg text {
   fill: #f4f4f5 !important;
-  font-family: inherit;
 }
 
-/* Bar cursor (Songsterr-style soft measure highlight) */
+:root:not(.dark) .at-surface svg text,
+:root:not(.dark) .alphaTab svg text {
+  fill: #0f172a !important;
+}
+
+/* Bar cursor */
 .at-cursor-bar {
-  background: rgba(245, 158, 11, 0.12) !important;
-  border-left: 2px solid rgba(245, 158, 11, 0.5) !important;
-  border-right: 2px solid rgba(245, 158, 11, 0.5) !important;
+  background: rgba(16, 185, 129, 0.1) !important;
+  border-left: 2px solid rgba(16, 185, 129, 0.5) !important;
+  border-right: 2px solid rgba(16, 185, 129, 0.5) !important;
   border-radius: 4px;
   pointer-events: none;
   z-index: 10;
-  transition: all 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Beat cursor (Songsterr-style glowing moving playhead line) */
+/* Beat cursor */
 .at-cursor-beat {
-  background: #f59e0b !important;
-  width: 3px !important;
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.9), 0 0 20px rgba(245, 158, 11, 0.5) !important;
+  background: #10b981 !important;
+  width: 2.5px !important;
   border-radius: 2px;
   pointer-events: none;
   z-index: 25;
   transform: translateZ(0);
 }
 
-/* Songsterr top circular playhead handle */
 .at-cursor-beat::before {
   content: "";
   position: absolute;
-  top: -5px;
+  top: -4px;
   left: 50%;
   transform: translateX(-50%);
-  width: 10px;
-  height: 10px;
-  background: #fbbf24;
+  width: 8px;
+  height: 8px;
+  background: #10b981;
   border-radius: 50%;
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.9);
 }
 
-/* Selection and element highlighting */
 .at-selection {
-  background: rgba(56, 189, 248, 0.22) !important;
+  background: rgba(16, 185, 129, 0.18) !important;
   border-radius: 3px;
 }
+
 .at-highlight {
-  fill: #f59e0b !important;
-  stroke: #f59e0b !important;
+  fill: #10b981 !important;
+  stroke: #10b981 !important;
 }

@@ -7,8 +7,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Sparkles,
   Play,
+  Music2,
 } from "lucide-react";
 import { UploadProgressState } from "../types";
 import { PipelineProgressTracker } from "./PipelineProgressTracker";
@@ -22,9 +22,14 @@ interface AudioUploadProps {
   onSimulatePipeline?: () => void;
 }
 
-const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = [".mp3", ".wav"];
-const ALLOWED_MIME_TYPES = ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav"];
+const ALLOWED_MIME_TYPES = [
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+  "audio/x-wav",
+];
 
 export function AudioUpload({
   onFileSelected,
@@ -38,7 +43,6 @@ export function AudioUpload({
   const [validationError, setValidationError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // When pipeline is running, replace generic loader with studio-grade 5-stage progress tracker
   if (uploadState.isUploading) {
     return (
       <div className="w-full">
@@ -61,8 +65,6 @@ export function AudioUpload({
 
   const validateFile = (file: File): boolean => {
     setValidationError(null);
-
-    // Format validation
     const nameLower = file.name.toLowerCase();
     const hasValidExt = ALLOWED_EXTENSIONS.some((ext) =>
       nameLower.endsWith(ext)
@@ -72,16 +74,15 @@ export function AudioUpload({
 
     if (!hasValidExt && !hasValidMime) {
       setValidationError(
-        `Invalid audio format: "${file.name}". Please upload an .mp3 or .wav file.`
+        `Unsupported format: "${file.name}". Upload an .mp3 or .wav file.`
       );
       return false;
     }
 
-    // Size validation
     if (file.size > MAX_FILE_SIZE_BYTES) {
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       setValidationError(
-        `File is too large (${sizeMb} MB). Maximum supported size is 50 MB.`
+        `File exceeds limit (${sizeMb} MB). Maximum size is 50 MB.`
       );
       return false;
     }
@@ -105,9 +106,7 @@ export function AudioUpload({
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
-
     if (uploadState.isUploading) return;
-
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];
       if (validateFile(file)) {
@@ -141,96 +140,69 @@ export function AudioUpload({
         className="hidden"
       />
 
-      {/* Upload Zone Card */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Upload guitar audio file (.mp3 or .wav)"
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onClick={openFileDialog}
-        className={`relative group cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed p-5 sm:p-8 transition-all duration-300 ${
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            openFileDialog();
+          }
+        }}
+        className={`relative group cursor-pointer rounded-xl border-2 border-dashed p-5 sm:p-7 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
           isDragOver
-            ? "border-amber-400 bg-amber-500/10 scale-[1.008]"
-            : uploadState.isUploading
-            ? "border-indigo-500/50 bg-indigo-950/20"
+            ? "border-emerald-500 bg-emerald-500/8"
             : currentFileName
-            ? "border-slate-700 bg-slate-900/50 hover:border-slate-600"
-            : "border-slate-700/80 bg-slate-900/40 hover:border-amber-500/50 hover:bg-slate-900/70"
+            ? "border-border-strong bg-surface hover:border-emerald-500/50"
+            : "border-border-strong bg-surface hover:border-emerald-500/50 hover:bg-elevated/40"
         }`}
       >
-        {/* Glow ambient effect */}
-        <div className="absolute -top-24 -left-24 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative flex flex-col items-center justify-center text-center">
-          {/* Status Icon */}
-          <div className="mb-4">
+        <div className="flex flex-col items-center justify-center text-center">
+          <div className="mb-3.5">
             {uploadState.isUploading ? (
-              <div className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400">
-                <Loader2 className="w-8 h-8 animate-spin" />
-                <span className="absolute -bottom-1 -right-1 flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-indigo-500"></span>
-                </span>
+              <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-elevated border border-border-subtle text-emerald-600 dark:text-emerald-400">
+                <Loader2 className="w-6 h-6 animate-spin" aria-hidden="true" />
               </div>
             ) : currentFileName ? (
-              <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-                <CheckCircle2 className="w-8 h-8" />
+              <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-emerald-500/12 border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
               </div>
             ) : (
-              <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 group-hover:border-amber-500/50 group-hover:bg-amber-500/10 text-slate-300 group-hover:text-amber-400 transition-all duration-300 shadow-inner">
-                <UploadCloud className="w-8 h-8" />
+              <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-elevated border border-border-subtle text-ink-secondary group-hover:text-ink-primary transition-colors">
+                <UploadCloud className="w-6 h-6" aria-hidden="true" />
               </div>
             )}
           </div>
 
-          {/* Upload Progress State */}
-          {uploadState.isUploading ? (
-            <div className="w-full max-w-md space-y-3">
-              <div className="flex items-center justify-between text-xs font-medium">
-                <span className="text-indigo-300 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-400 animate-pulse" />
-                  {uploadState.stage === "uploading"
-                    ? "Uploading Audio..."
-                    : "Neural Harmonics Inference..."}
-                </span>
-                <span className="font-mono text-indigo-400">
-                  {uploadState.progress}%
-                </span>
-              </div>
-
-              {/* Progress Bar */}
-              <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-500 rounded-full transition-all duration-300 ease-out"
-                  style={{ width: `${uploadState.progress}%` }}
-                />
-              </div>
-
-              <p className="text-xs text-slate-400 font-mono italic animate-pulse">
-                {uploadState.errorMessage || "Processing guitar audio..."}
-              </p>
-            </div>
-          ) : currentFileName ? (
+          {currentFileName ? (
             <div className="space-y-2">
               <div className="flex items-center justify-center gap-2">
-                <FileAudio className="w-4 h-4 text-emerald-400" />
-                <span className="text-base font-semibold text-white font-mono">
+                <FileAudio
+                  className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span className="text-sm font-semibold text-ink-primary font-mono">
                   {currentFileName}
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Audio analyzed successfully. Click or drag to replace track.
+              <p className="text-xs text-ink-secondary">
+                Track loaded. Click or drop a new file to replace it.
               </p>
-              <div className="pt-2 flex items-center justify-center gap-3">
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     openFileDialog();
                   }}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-elevated hover:bg-inset text-ink-primary border border-border-subtle transition-colors cursor-pointer"
                 >
-                  Choose Different File
+                  Replace File
                 </button>
                 <button
                   type="button"
@@ -238,7 +210,7 @@ export function AudioUpload({
                     e.stopPropagation();
                     onReset();
                   }}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors"
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/25 transition-colors cursor-pointer"
                 >
                   Clear
                 </button>
@@ -246,29 +218,34 @@ export function AudioUpload({
             </div>
           ) : (
             <div className="space-y-2">
-              <h3 className="text-base font-semibold text-white">
-                Drag & drop your guitar audio track here
+              <h3 className="text-sm font-semibold tracking-tight text-ink-primary">
+                Drop a guitar audio file here, or browse
               </h3>
-              <p className="text-xs text-slate-400 max-w-sm">
-                Supports <span className="text-amber-400 font-mono">.MP3</span>{" "}
-                and <span className="text-amber-400 font-mono">.WAV</span> files
-                (up to 50MB). Isolated guitar or full mix supported.
+              <p className="text-xs text-ink-secondary max-w-md">
+                Supports{" "}
+                <span className="font-mono font-medium text-ink-primary">
+                  .mp3
+                </span>{" "}
+                and{" "}
+                <span className="font-mono font-medium text-ink-primary">
+                  .wav
+                </span>{" "}
+                up to 50&nbsp;MB. Works with solo guitar or full mixes.
               </p>
-              <div className="pt-3 flex flex-wrap items-center justify-center gap-2">
-                <span className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20">
+              <div className="pt-2.5 flex flex-wrap items-center justify-center gap-2">
+                <span className="inline-flex items-center min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-ink-primary text-canvas">
                   Browse Files
                 </span>
-                <span className="text-xs text-slate-500">or</span>
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onLoadDemoTrack();
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-elevated hover:bg-inset text-ink-primary border border-border-subtle transition-colors cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                  Load Sample Song
+                  <Music2 className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                  <span>Load Sample Track</span>
                 </button>
                 {onSimulatePipeline && (
                   <button
@@ -277,20 +254,22 @@ export function AudioUpload({
                       e.stopPropagation();
                       onSimulatePipeline();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-600/25 dark:border-emerald-500/30 hover:bg-emerald-500/20 transition-colors cursor-pointer"
                   >
-                    <Play className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                    Simulate 5-Stage AI Pipeline
+                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    <span>Simulate Pipeline</span>
                   </button>
                 )}
               </div>
             </div>
           )}
 
-          {/* Validation Error Banner */}
           {validationError && (
-            <div className="mt-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-950/40 border border-rose-500/40 text-xs text-rose-300">
-              <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+            <div
+              role="alert"
+              className="mt-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300"
+            >
+              <AlertCircle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
               <span>{validationError}</span>
             </div>
           )}

@@ -9,7 +9,7 @@ interface GuitarFretboardProps {
   chordName: string;
 }
 
-const STRINGS = ["E", "A", "D", "G", "B", "e"]; // 6th string to 1st string
+const STRINGS = ["E", "A", "D", "G", "B", "e"];
 const FRET_COUNT = 12;
 const SINGLE_DOT_FRETS = [3, 5, 7, 9];
 const DOUBLE_DOT_FRETS = [12];
@@ -17,7 +17,6 @@ const DOUBLE_DOT_FRETS = [12];
 export function GuitarFretboard({ chordName }: GuitarFretboardProps) {
   const fretScrollRef = useRef<HTMLDivElement>(null);
   const voicing = useMemo(() => {
-    // Exact match or fallback by base chord name
     if (GUITAR_CHORD_VOICINGS[chordName]) {
       return GUITAR_CHORD_VOICINGS[chordName];
     }
@@ -25,7 +24,6 @@ export function GuitarFretboard({ chordName }: GuitarFretboardProps) {
     if (GUITAR_CHORD_VOICINGS[base]) {
       return GUITAR_CHORD_VOICINGS[base];
     }
-    // Generic default for unknown chords
     return {
       chord: chordName,
       frets: [3, 2, 0, 0, 0, 3] as (number | "x")[],
@@ -44,82 +42,80 @@ export function GuitarFretboard({ chordName }: GuitarFretboardProps) {
   };
 
   return (
-    <div className="w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 backdrop-blur-md shadow-2xl space-y-4">
+    <div className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-3.5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="flex items-center gap-2">
-          <Guitar className="w-4 h-4 text-amber-400" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 font-mono">
-            Interactive Fretboard Visualizer
+          <Guitar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <h3 className="text-xs font-semibold text-ink-primary">
+            12-Fret Neck Visualizer
           </h3>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-sm font-bold font-mono text-amber-400">
+          <span className="text-sm font-bold font-mono text-ink-primary">
             {voicing.chord}
           </span>
           <button
+            type="button"
             onClick={handlePlayVoicing}
             title="Strum this voicing"
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-medium rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-lg bg-elevated hover:bg-inset text-ink-primary border border-border-subtle transition-colors cursor-pointer active:scale-[0.98]"
           >
-            <Volume2 className="w-3.5 h-3.5" />
+            <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             <span>Strum</span>
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
-        <p className="truncate max-w-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+        <p className="truncate max-w-md font-mono text-[11px]">
           {voicing.description || `Fretboard placement for ${voicing.chord}`}
         </p>
 
-        {/* Mobile Fret Zone Quick-Jump Buttons */}
-        <div className="flex items-center gap-1.5 text-[10px]">
-          <span className="text-slate-500 hidden xs:inline">Jump:</span>
+        <div className="flex items-center gap-1.5 text-[11px] font-mono">
+          <span className="text-ink-muted hidden sm:inline">Zone:</span>
           <button
             type="button"
             onClick={() => scrollToFretZone(0)}
-            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+            className="px-2 py-1 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer"
           >
-            Nut (0–4)
+            0–4
           </button>
           <button
             type="button"
             onClick={() => scrollToFretZone(220)}
-            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+            className="px-2 py-1 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer"
           >
-            Frets 5–8
+            5–8
           </button>
           <button
             type="button"
             onClick={() => scrollToFretZone(440)}
-            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+            className="px-2 py-1 rounded-md bg-elevated hover:bg-inset text-ink-secondary hover:text-ink-primary border border-border-subtle cursor-pointer"
           >
-            Frets 9–12
+            9–12
           </button>
         </div>
-      </div>
-
-      {/* Mobile Swipe Hint */}
-      <div className="sm:hidden text-center">
-        <span className="inline-block text-[10px] font-mono text-amber-400/90 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
-          👈 Swipe fretboard to explore 12 frets 👉
-        </span>
       </div>
 
       {/* Horizontal Fretboard Container */}
       <div
         ref={fretScrollRef}
-        className="overflow-x-auto py-2 touch-pan-x"
+        className="overflow-x-auto py-1 touch-pan-x"
       >
-        <div className="min-w-[620px] bg-stone-950/80 border border-stone-800 rounded-xl p-4 shadow-inner relative select-none">
+        <div
+          className="min-w-[620px] rounded-lg border border-border-subtle p-4 relative select-none"
+          style={{ backgroundColor: "var(--fret-wood)" }}
+        >
           {/* Nut line */}
-          <div className="absolute top-10 bottom-6 left-12 w-1.5 bg-stone-200 rounded-sm shadow-md" />
+          <div
+            className="absolute top-10 bottom-6 left-12 w-1.5 rounded-xs"
+            style={{ backgroundColor: "var(--fret-nut)" }}
+          />
 
           {/* Fretboard Grid */}
           <div className="relative pl-14">
-            {/* Strings (6 horizontal lines: 6th string on bottom, 1st on top) */}
             <div className="space-y-4 py-2">
               {[5, 4, 3, 2, 1, 0].map((stringIdx) => {
                 const fretVal = frets[stringIdx];
@@ -130,33 +126,34 @@ export function GuitarFretboard({ chordName }: GuitarFretboardProps) {
                     key={stringIdx}
                     className="relative flex items-center h-4"
                   >
-                    {/* String label & Nut status (O / X) */}
                     <div className="absolute -left-12 flex items-center gap-1.5 w-10 text-[11px] font-mono font-semibold">
-                      <span className="text-slate-400 w-3">{stringName}</span>
+                      <span className="text-ink-secondary w-3">{stringName}</span>
                       <span
                         className={`text-xs ${
                           fretVal === "x"
-                            ? "text-rose-400 font-bold"
+                            ? "text-rose-600 dark:text-rose-400 font-bold"
                             : fretVal === 0
-                            ? "text-emerald-400 font-bold"
-                            : "text-slate-600"
+                            ? "text-emerald-600 dark:text-emerald-400 font-bold"
+                            : "text-ink-muted"
                         }`}
                       >
                         {fretVal === "x" ? "×" : fretVal === 0 ? "○" : "•"}
                       </span>
                     </div>
 
-                    {/* Horizontal String Line */}
+                    {/* String Wire */}
                     <div
-                      className={`w-full ${
-                        stringIdx >= 3 ? "h-[2.5px] bg-stone-400" : "h-[1.5px] bg-stone-300"
-                      } shadow-sm`}
+                      className="w-full"
+                      style={{
+                        height: stringIdx >= 3 ? "2px" : "1.25px",
+                        backgroundColor: "var(--fret-string)",
+                      }}
                     />
 
-                    {/* Fret Finger Dots on this string */}
+                    {/* Fret Finger Dot */}
                     {typeof fretVal === "number" && fretVal > 0 && (
                       <div
-                        className="absolute flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 font-bold font-mono text-[10px] shadow-lg shadow-amber-500/50 -translate-x-1/2 z-10"
+                        className="absolute flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white font-bold font-mono text-[10px] shadow-xs -translate-x-1/2 z-10"
                         style={{
                           left: `${((fretVal - 0.5) / FRET_COUNT) * 100}%`,
                         }}
@@ -169,7 +166,7 @@ export function GuitarFretboard({ chordName }: GuitarFretboardProps) {
               })}
             </div>
 
-            {/* Vertical Frets and Fret Numbers */}
+            {/* Vertical Frets & Inlays */}
             <div className="absolute inset-0 flex pointer-events-none">
               {Array.from({ length: FRET_COUNT }).map((_, i) => {
                 const fretNum = i + 1;
@@ -179,21 +176,29 @@ export function GuitarFretboard({ chordName }: GuitarFretboardProps) {
                 return (
                   <div
                     key={fretNum}
-                    className="flex-1 border-r border-stone-700 relative flex flex-col justify-end items-center pb-0"
+                    className="flex-1 relative flex flex-col justify-end items-center pb-0"
+                    style={{ borderRight: "1px solid var(--fret-wire)" }}
                   >
-                    {/* Inlay Fret Markers in neck */}
                     {isSingleDot && (
-                      <div className="absolute top-[48%] -translate-y-1/2 w-2 h-2 rounded-full bg-stone-400/40" />
+                      <div
+                        className="absolute top-[48%] -translate-y-1/2 w-2 h-2 rounded-full"
+                        style={{ backgroundColor: "var(--fret-inlay)" }}
+                      />
                     )}
                     {isDoubleDot && (
                       <div className="absolute top-[48%] -translate-y-1/2 flex gap-1">
-                        <div className="w-1.5 h-1.5 rounded-full bg-stone-400/40" />
-                        <div className="w-1.5 h-1.5 rounded-full bg-stone-400/40" />
+                        <div
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: "var(--fret-inlay)" }}
+                        />
+                        <div
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: "var(--fret-inlay)" }}
+                        />
                       </div>
                     )}
 
-                    {/* Fret Number Label at bottom */}
-                    <span className="text-[10px] font-mono text-stone-500 mt-2">
+                    <span className="text-[10px] font-mono text-ink-muted mt-2">
                       {fretNum}
                     </span>
                   </div>

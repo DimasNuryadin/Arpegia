@@ -8,7 +8,7 @@ import { LiveMicSimulator } from "./LiveMicSimulator";
 import { CANONICAL_TUNING_PRESETS } from "../lib/tuner-dsp";
 import { api } from "../lib/api";
 import type { TuningPreset, TuningPresetId } from "../types";
-import { Mic, MicOff, Crosshair, Music2, AlertCircle } from "lucide-react";
+import { Mic, MicOff, Crosshair, Music2, AlertCircle, X } from "lucide-react";
 
 interface LiveMicStudioProps {
   mockMode: boolean;
@@ -90,7 +90,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
         setIsMicActive(false);
         setMicError(
           res.error ||
-            "Could not access microphone. Try the Demo Simulator below!"
+            "Microphone unavailable. Use the test signal bar below to verify tuning."
         );
       }
     }
@@ -112,100 +112,130 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
   };
 
   return (
-    <div className="w-full space-y-5 animate-in fade-in duration-300">
+    <div className="w-full space-y-4">
       {/* Workspace Header: Sub-Tab Switcher & Microphone Status */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl bg-zinc-900/75 border border-white/[0.08] backdrop-blur-md">
+      <div className="studio-card rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         {/* 2-Tab Segmented Switcher */}
-        <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-lg bg-zinc-950/90 border border-white/[0.08] w-full sm:w-auto gap-1">
+        <div
+          role="tablist"
+          aria-label="Live studio tools"
+          className="grid grid-cols-2 sm:inline-flex p-1 rounded-lg bg-inset border border-border-subtle w-full sm:w-auto gap-1"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeSubTab === "tuner"}
             onClick={() => setActiveSubTab("tuner")}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 rounded-md text-xs font-mono font-semibold transition-all duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
               activeSubTab === "tuner"
-                ? "bg-amber-400 text-zinc-950 shadow-sm"
-                : "text-zinc-400 hover:text-zinc-100"
+                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                : "text-ink-secondary hover:text-ink-primary border border-transparent"
             }`}
           >
-            <Crosshair className="w-3.5 h-3.5 flex-shrink-0" />
-            <span className="truncate">Tuner</span>
+            <Crosshair
+              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                activeSubTab === "tuner"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-ink-muted"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">Chromatic Tuner</span>
           </button>
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeSubTab === "chord"}
             onClick={() => setActiveSubTab("chord")}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 rounded-md text-xs font-mono font-semibold transition-all duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
+            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
               activeSubTab === "chord"
-                ? "bg-zinc-100 text-zinc-950 shadow-sm"
-                : "text-zinc-400 hover:text-zinc-100"
+                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                : "text-ink-secondary hover:text-ink-primary border border-transparent"
             }`}
           >
-            <Music2 className="w-3.5 h-3.5 flex-shrink-0" />
-            <span className="truncate">Chord Jam</span>
+            <Music2
+              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                activeSubTab === "chord"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-ink-muted"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">Live Chord Detector</span>
           </button>
         </div>
 
         {/* Global Live Mic Controls & Indicator */}
         <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
-          <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
+          <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
             {isMicActive ? (
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
               </span>
             ) : (
-              <span className="inline-flex h-2 w-2 rounded-full bg-zinc-600" />
+              <span className="inline-flex h-2 w-2 rounded-full bg-zinc-400 dark:bg-zinc-600" />
             )}
-            <span className="text-[11px] sm:text-xs tabular-nums">
+            <span className="tabular-nums">
               {isMicActive
-                ? `Mic Active • ${(micSampleRate / 1000).toFixed(1)}kHz`
-                : "Mic Paused"}
+                ? `Mic Active · ${(micSampleRate / 1000).toFixed(1)} kHz`
+                : "Mic Standby"}
             </span>
           </div>
 
           <button
             type="button"
             onClick={handleToggleMic}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+            className={`inline-flex items-center justify-center gap-2 min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
               isMicActive
-                ? "bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500/20"
-                : "bg-emerald-500 text-zinc-950 hover:bg-emerald-400 shadow-sm"
+                ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/20"
+                : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
             }`}
           >
             {isMicActive ? (
               <>
-                <MicOff className="w-3.5 h-3.5" />
-                <span>Mute</span>
+                <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Mute Mic</span>
               </>
             ) : (
               <>
-                <Mic className="w-3.5 h-3.5" />
-                <span>Turn On Mic</span>
+                <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Enable Mic</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* Mic Permission / Hardware Alert Banner if blocked */}
+      {/* Mic Permission / Hardware Alert Banner */}
       {micError && (
-        <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-mono text-amber-200">
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-600/25 dark:border-amber-500/30 text-xs text-amber-800 dark:text-amber-200"
+        >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+            <AlertCircle
+              className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0"
+              aria-hidden="true"
+            />
             <span>
-              <strong>Microphone Notice:</strong> {micError}
+              <strong className="font-semibold">Microphone Notice:</strong>{" "}
+              {micError}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setMicError(null)}
-            className="text-amber-400/80 hover:text-white cursor-pointer"
+            aria-label="Dismiss microphone notice"
+            className="p-1 rounded-md text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer"
           >
-            ✕
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Built-in Demo Simulator Bar */}
+      {/* Built-in Test Signal Simulator Bar */}
       <LiveMicSimulator
         mode={activeSubTab}
         activePreset={activePreset}
