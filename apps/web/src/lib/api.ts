@@ -14,6 +14,10 @@ import {
   TuningPreset,
   LiveChordFrameRequest,
   LiveChordDetectionResult,
+  ChordLyricsSongItem,
+  YouTubeResolveResponse,
+  RomajiTransliterateRequest,
+  RomajiTransliterateResponse,
 } from "../types";
 import { CANONICAL_TUNING_PRESETS } from "./tuner-dsp";
 import { matchChromaToChord } from "./chord-dsp";
@@ -54,6 +58,31 @@ export interface ExportTablatureResult {
   filename: string;
   fromBackend: boolean;
   notice: string;
+}
+
+export interface ChordLyricsSearchResponse {
+  success: boolean;
+  query: string;
+  total: number;
+  results: ChordLyricsSongItem[];
+}
+
+export interface LyricsTranslatedLine {
+  original_line: string;
+  stripped_lyrics: string;
+  translated_lyrics: string;
+}
+
+export interface LyricsTranslateRequest {
+  content: string;
+  target_lang?: string;
+  source_lang?: string;
+}
+
+export interface LyricsTranslateResponse {
+  success: boolean;
+  target_lang: string;
+  lines: LyricsTranslatedLine[];
 }
 
 export class ArpegiaApiClient {
@@ -1071,6 +1100,132 @@ export class ArpegiaApiClient {
     }
     return `${this.httpBaseUrl}${relativeUrl}`;
   }
+
+  /**
+   * GET /api/v1/chords-lyrics/search?q=<query>
+   * Search curated verified chord+lyrics and live LRCLIB lyrics with chord enrichment.
+   */
+  async searchLyricsChords(
+    query: string,
+    signal?: AbortSignal
+  ): Promise<ChordLyricsSearchResponse> {
+    const endpoint = `${this.httpBaseUrl}/api/v1/chords-lyrics/search?q=${encodeURIComponent(
+      query
+    )}`;
+    const response = await fetch(endpoint, { method: "GET", signal });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(
+        err.detail || `Pencarian lirik gagal (${response.status}: ${response.statusText})`
+      );
+    }
+    return (await response.json()) as ChordLyricsSearchResponse;
+  }
+
+  /**
+   * POST /api/v1/chords-lyrics/translate
+   * Translate song lyrics line-by-line while preserving chord tokens.
+   */
+  async translateLyricsChords(
+    payload: LyricsTranslateRequest,
+    signal?: AbortSignal
+  ): Promise<LyricsTranslateResponse> {
+    const endpoint = `${this.httpBaseUrl}/api/v1/chords-lyrics/translate`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: payload.content,
+        target_lang: payload.target_lang ?? "id",
+        source_lang: payload.source_lang ?? "auto",
+      }),
+      signal,
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(
+        err.detail || `Gagal menerjemahkan lirik (${response.status}: ${response.statusText})`
+      );
+    }
+    return (await response.json()) as LyricsTranslateResponse;
+  }
+
+  /**
+   * GET /api/v1/chords-lyrics/youtube?q=<query>
+   * Resolve most relevant YouTube video ID and nocookie embed URL for a song query.
+   */
+  async resolveLyricsYouTubeVideo(
+    query: string,
+    signal?: AbortSignal
+  ): Promise<YouTubeResolveResponse> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return {
+        success: false,
+        query,
+        video_id: null,
+        youtube_url: null,
+        embed_url: null,
+        title: null,
+        source: "youtube",
+      };
+    }
+
+    const endpoint = `${this.httpBaseUrl}/api/v1/chords-lyrics/youtube?q=${encodeURIComponent(
+      trimmed
+    )}`;
+    const response = await fetch(endpoint, { method: "GET", signal });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(
+        err.detail ||
+          `YouTube resolve failed (${response.status}: ${response.statusText})`
+      );
+    }
+    return (await response.json()) as YouTubeResolveResponse;
+  }
+
+  /**
+   * POST /api/v1/chords-lyrics/romaji
+   * Offline Japanese-to-Romaji transliteration preserving [Chord] and section tags.
+   */
+  async transliterateLyricsToRomaji(
+    payload: string | RomajiTransliterateRequest,
+    signal?: AbortSignal
+  ): Promise<RomajiTransliterateResponse> {
+    const content = typeof payload === "string" ? payload : payload.content;
+    const body: RomajiTransliterateRequest = { content };
+
+    const endpoint = `${this.httpBaseUrl}/api/v1/chords-lyrics/romaji`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(
+        err.detail ||
+          `Romaji transliteration failed (${response.status}: ${response.statusText})`
+      );
+    }
+    return (await response.json()) as RomajiTransliterateResponse;
+  }
 }
 
 export const api = new ArpegiaApiClient();
+
+export async function resolveLyricsYouTubeVideo(
+  query: string,
+  signal?: AbortSignal
+): Promise<YouTubeResolveResponse> {
+  return api.resolveLyricsYouTubeVideo(query, signal);
+}
+
+export async function transliterateLyricsToRomaji(
+  payload: string | RomajiTransliterateRequest,
+  signal?: AbortSignal
+): Promise<RomajiTransliterateResponse> {
+  return api.transliterateLyricsToRomaji(payload, signal);
+}
