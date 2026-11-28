@@ -99,6 +99,8 @@ export function GuitarTuner({
 
   // Real-time DSP Stabilization Refs (zero React re-render overhead inside RAF)
   const rafRef = useRef<number | null>(null);
+  const pluckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasSimulatedPitchRef = useRef<boolean>(false);
   const isSilentRef = useRef<boolean>(true);
   const prevRmsRef = useRef<number>(0);
   const blankUntilMsRef = useRef<number>(0);
@@ -164,8 +166,19 @@ export function GuitarTuner({
     resetTrackingState();
   }, [activePreset.id, resetTrackingState]);
 
+  // Clear any pending string pluck highlight timer on unmount
+  useEffect(() => {
+    return () => {
+      if (pluckTimeoutRef.current !== null) {
+        clearTimeout(pluckTimeoutRef.current);
+        pluckTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
   // Handle external simulated pitch (from demo simulator)
   useEffect(() => {
+    hasSimulatedPitchRef.current = Boolean(simulatedPitch && simulatedPitch.freq > 0);
     if (!simulatedPitch || simulatedPitch.freq <= 0) return;
 
     const frameId = requestAnimationFrame(() => {
@@ -205,6 +218,9 @@ export function GuitarTuner({
         rafRef.current = null;
       }
       prevRmsRef.current = 0;
+      if (!hasSimulatedPitchRef.current) {
+        resetTrackingState();
+      }
       return;
     }
 
@@ -443,6 +459,7 @@ export function GuitarTuner({
   const handleSelectPreset = useCallback(
     (preset: TuningPreset) => {
       setInternalPresetId(preset.id);
+      setAutoDetectString(true);
       setLockedStringNumber(null);
       resetTrackingState();
       onSelectPreset?.(preset);
@@ -473,7 +490,11 @@ export function GuitarTuner({
         setPitchResult(updated);
       }
 
-      setTimeout(() => {
+      if (pluckTimeoutRef.current !== null) {
+        clearTimeout(pluckTimeoutRef.current);
+      }
+      pluckTimeoutRef.current = setTimeout(() => {
+        pluckTimeoutRef.current = null;
         setActivePluckingString(null);
       }, 600);
     },
@@ -554,7 +575,11 @@ export function GuitarTuner({
               onClick={() => {
                 const next = !autoDetectString;
                 setAutoDetectString(next);
-                if (next) setLockedStringNumber(null);
+                if (next) {
+                  setLockedStringNumber(null);
+                } else {
+                  setLockedStringNumber((prev) => prev ?? pitchResult?.closest_string ?? 6);
+                }
                 resetTrackingState();
               }}
               className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
