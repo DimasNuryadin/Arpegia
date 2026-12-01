@@ -431,4 +431,18 @@ export interface RomajiTransliterateResponse {
   romaji_lyrics: string;
 }
 
+export interface ChordLyricsSuggestion {
+  id: string;
+  title: string;
+  artist: string;
+  has_chords: boolean;
+  has_japanese: boolean;
+  source: string;
+}
+
+export interface ChordLyricsSuggestResponse {
+  query: string;
+  suggestions: ChordLyricsSuggestion[];
+}
+
 

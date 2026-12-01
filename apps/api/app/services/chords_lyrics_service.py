@@ -25,6 +25,8 @@ import urllib.parse
 import pykakasi
 import requests
 
+from app.schemas.analysis import ChordLyricsSuggestion
+
 logger = logging.getLogger(__name__)
 
 LRCLIB_SEARCH_URL = "https://lrclib.net/api/search"
@@ -35,9 +37,13 @@ YOUTUBE_EMBED_URL_TEMPLATE = "https://www.youtube-nocookie.com/embed/{video_id}"
 
 CHORD_ADAPTER_TIMEOUT_SECONDS = 5.0
 YOUTUBE_RESOLVE_TIMEOUT_SECONDS = 5.0
+SUGGEST_LRCLIB_TIMEOUT_SECONDS = 2.5
 CHORD_CACHE_TTL_SECONDS = 1800.0
 YOUTUBE_CACHE_TTL_SECONDS = 3600.0
+SUGGEST_CACHE_TTL_SECONDS = 300.0
 MAX_CHORD_ENRICH_PER_SEARCH = 3
+DEFAULT_SUGGEST_LIMIT = 8
+MAX_SUGGEST_LIMIT = 15
 
 YOUTUBE_VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
 JAPANESE_CHAR_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9faf]")
@@ -95,6 +101,7 @@ class _TTLCache:
 
 _chord_sheet_cache = _TTLCache(ttl_seconds=CHORD_CACHE_TTL_SECONDS, max_size=256)
 _youtube_cache = _TTLCache(ttl_seconds=YOUTUBE_CACHE_TTL_SECONDS, max_size=512)
+_suggest_cache = _TTLCache(ttl_seconds=SUGGEST_CACHE_TTL_SECONDS, max_size=512)
 
 _kakasi_lock = threading.Lock()
 _kakasi_instance: Optional[pykakasi.kakasi] = None
@@ -114,6 +121,7 @@ def clear_service_caches() -> None:
     """Clear in-memory TTL caches (primarily for deterministic unit testing)."""
     _chord_sheet_cache.clear()
     _youtube_cache.clear()
+    _suggest_cache.clear()
 
 
 # Curated starter songs with full accurate chords + lyrics
@@ -1092,6 +1100,199 @@ def search_songs_and_lyrics(query: str) -> List[Dict[str, Any]]:
         logger.warning("LRCLIB live search failed for '%s': %s", q, exc)
 
     return results
+
+
+# ============================================================================
+# Fast Typeahead / Autocomplete Song Suggestions
+# ============================================================================
+
+_SUGGEST_WORD_SPLIT_RE = re.compile(r"[\s\-_/()\[\],.:;!?'\"]+")
+
+
+def _normalize_suggest_text(text: str) -> str:
+    """Normalize text for case-insensitive, whitespace-collapsed matching."""
+    normalized = unicodedata.normalize("NFKC", text or "").strip().lower()
+    return re.sub(r"\s+", " ", normalized)
+
+
+def _tokenize_suggest_words(normalized_text: str) -> List[str]:
+    """Split normalized text into non-empty word tokens on whitespace and punctuation."""
+    return [tok for tok in _SUGGEST_WORD_SPLIT_RE.split(normalized_text) if tok]
+
+
+def _score_suggestion_match(normalized_query: str, title_norm: str, artist_norm: str) -> int:
+    """Score a candidate suggestion according to typeahead best-practice ranking tiers."""
+    if title_norm == normalized_query:
+        return 100
+    if title_norm.startswith(normalized_query):
+        return 90
+
+    title_words = _tokenize_suggest_words(title_norm)
+    artist_words = _tokenize_suggest_words(artist_norm)
+
+    if any(word.startswith(normalized_query) for word in title_words):
+        return 75
+    if artist_norm == normalized_query:
+        return 70
+    if artist_norm.startswith(normalized_query):
+        return 65
+    if any(word.startswith(normalized_query) for word in artist_words):
+        return 60
+
+    q_tokens = _tokenize_suggest_words(normalized_query)
+    if len(q_tokens) > 1:
+        all_words = title_words + artist_words
+        if all(any(word.startswith(qt) for word in all_words) for qt in q_tokens):
+            return 55
+
+    if normalized_query in title_norm:
+        return 50
+    if normalized_query in artist_norm:
+        return 45
+    if normalized_query in f"{title_norm} {artist_norm}":
+        return 40
+
+    return 10
+
+
+def _upsert_suggestion_candidate(
+    candidates: Dict[Tuple[str, str], Tuple[Tuple[int, int], ChordLyricsSuggestion]],
+    suggestion: ChordLyricsSuggestion,
+    *,
+    is_verified: bool,
+) -> None:
+    """Deduplicate by (normalized_title, normalized_artist), preferring chords & verified source."""
+    dedup_key = (
+        _normalize_suggest_text(suggestion.title),
+        _normalize_suggest_text(suggestion.artist),
+    )
+    priority = (1 if suggestion.has_chords else 0, 1 if is_verified else 0)
+    existing = candidates.get(dedup_key)
+    if existing is None or priority > existing[0]:
+        candidates[dedup_key] = (priority, suggestion)
+
+
+def suggest_songs_for_query(query: str, limit: int = DEFAULT_SUGGEST_LIMIT) -> List[ChordLyricsSuggestion]:
+    """Return fast ranked & deduplicated autocomplete suggestions without heavy scraping/pykakasi."""
+    normalized_query = _normalize_suggest_text(query)
+    if not normalized_query:
+        return []
+
+    effective_limit = max(1, min(int(limit), MAX_SUGGEST_LIMIT))
+    cache_key = f"{effective_limit}:{normalized_query}"
+    hit, cached = _suggest_cache.get(cache_key)
+    if hit and isinstance(cached, list):
+        return cached
+
+    candidates: Dict[Tuple[str, str], Tuple[Tuple[int, int], ChordLyricsSuggestion]] = {}
+
+    # 1. Verified built-in chord+lyrics candidates
+    is_short_query = len(normalized_query) < 2
+    for song in VERIFIED_CHORD_LYRICS_SONGS:
+        title = str(song["title"])
+        artist = str(song["artist"])
+        title_norm = _normalize_suggest_text(title)
+        artist_norm = _normalize_suggest_text(artist)
+
+        if is_short_query:
+            title_words = _tokenize_suggest_words(title_norm)
+            artist_words = _tokenize_suggest_words(artist_norm)
+            matches = (
+                title_norm.startswith(normalized_query)
+                or artist_norm.startswith(normalized_query)
+                or any(w.startswith(normalized_query) for w in title_words)
+                or any(w.startswith(normalized_query) for w in artist_words)
+            )
+        else:
+            matches = _score_suggestion_match(normalized_query, title_norm, artist_norm) > 10
+
+        if not matches:
+            continue
+
+        _upsert_suggestion_candidate(
+            candidates,
+            ChordLyricsSuggestion(
+                id=str(song["id"]),
+                title=title,
+                artist=artist,
+                has_chords=True,
+                has_japanese=contains_japanese(f"{title} {artist} {song.get('content', '')}"),
+                source="Arpegia Verified Chords",
+            ),
+            is_verified=True,
+        )
+
+    # 2. Live LRCLIB candidates (only for queries >= 2 chars, fast 2.5s timeout, no chord scraping/pykakasi)
+    lrclib_succeeded = False
+    if not is_short_query:
+        try:
+            resp = requests.get(
+                LRCLIB_SEARCH_URL,
+                params={"q": normalized_query},
+                headers={"User-Agent": "Arpegia-Guitar-Studio/1.0"},
+                timeout=SUGGEST_LRCLIB_TIMEOUT_SECONDS,
+            )
+            if resp.ok:
+                items = resp.json()
+                if isinstance(items, list):
+                    lrclib_succeeded = True
+                    for idx, item in enumerate(items[:25]):
+                        if not isinstance(item, dict):
+                            continue
+                        title = str(item.get("trackName") or item.get("name") or "").strip()
+                        artist = str(item.get("artistName") or "").strip() or "Unknown Artist"
+                        if not title:
+                            continue
+
+                        chord_cache_key = f"{title.lower()}::{artist.lower()}"
+                        chord_hit, cached_chords = _chord_sheet_cache.get(chord_cache_key)
+                        has_chords = bool(
+                            chord_hit
+                            and isinstance(cached_chords, dict)
+                            and cached_chords.get("lyrics_with_chords")
+                        )
+                        plain_preview = str(item.get("plainLyrics") or "")
+                        has_jp = contains_japanese(f"{title} {artist} {plain_preview}")
+
+                        _upsert_suggestion_candidate(
+                            candidates,
+                            ChordLyricsSuggestion(
+                                id=f"lrclib-{item.get('id', idx)}",
+                                title=title,
+                                artist=artist,
+                                has_chords=has_chords,
+                                has_japanese=has_jp,
+                                source="LRCLIB Live Lyrics",
+                            ),
+                            is_verified=False,
+                        )
+        except Exception as exc:
+            logger.debug("LRCLIB suggest failed for '%s': %s", normalized_query, exc)
+
+    def _rank_key(
+        entry: Tuple[Tuple[int, int], ChordLyricsSuggestion],
+    ) -> Tuple[int, int, int, int, str, str]:
+        (_, is_verified_flag), suggestion = entry
+        t_norm = _normalize_suggest_text(suggestion.title)
+        a_norm = _normalize_suggest_text(suggestion.artist)
+        score = _score_suggestion_match(normalized_query, t_norm, a_norm)
+        return (
+            -score,
+            0 if suggestion.has_chords else 1,
+            0 if is_verified_flag else 1,
+            len(t_norm),
+            t_norm,
+            a_norm,
+        )
+
+    ranked = [
+        suggestion for _, suggestion in sorted(candidates.values(), key=_rank_key)
+    ][:effective_limit]
+
+    if is_short_query or lrclib_succeeded:
+        _suggest_cache.set(cache_key, ranked)
+
+    return ranked
 
 
 # ============================================================================

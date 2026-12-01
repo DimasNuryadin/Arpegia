@@ -11,6 +11,8 @@ import requests
 
 from app.schemas.analysis import (
     ChordLyricsSongItem,
+    ChordLyricsSuggestion,
+    ChordLyricsSuggestResponse,
     RomajiTransliterateRequest,
     RomajiTransliterateResponse,
     YouTubeResolveResponse,
@@ -23,6 +25,7 @@ from app.services.chords_lyrics_service import (
     fetch_chords_for_song,
     is_valid_youtube_video_id,
     resolve_youtube_video,
+    suggest_songs_for_query,
     transliterate_japanese_preserving_chords,
 )
 
@@ -33,6 +36,8 @@ if str(SHARED_TYPES_DIR) not in sys.path:
 
 from schemas import (  # type: ignore[import-not-found]  # noqa: E402
     ChordLyricsSongItem as SharedChordLyricsSongItem,
+    ChordLyricsSuggestion as SharedChordLyricsSuggestion,
+    ChordLyricsSuggestResponse as SharedChordLyricsSuggestResponse,
     RomajiTransliterateRequest as SharedRomajiRequest,
     RomajiTransliterateResponse as SharedRomajiResponse,
     YouTubeResolveResponse as SharedYouTubeResolveResponse,
@@ -108,6 +113,22 @@ def test_shared_types_contracts_align_with_api_schemas() -> None:
         "romaji_lyrics": "[C]Suki dakara",
     }
     assert RomajiTransliterateResponse(**romaji_res).model_dump() == SharedRomajiResponse(**romaji_res).model_dump()
+
+    suggest_item = {
+        "id": "builtin-ed-sheeran-perfect",
+        "title": "Perfect",
+        "artist": "Ed Sheeran",
+        "has_chords": True,
+        "has_japanese": False,
+        "source": "Arpegia Verified Chords",
+    }
+    assert ChordLyricsSuggestion(**suggest_item).model_dump() == SharedChordLyricsSuggestion(**suggest_item).model_dump()
+
+    suggest_res = {
+        "query": "perf",
+        "suggestions": [suggest_item],
+    }
+    assert ChordLyricsSuggestResponse(**suggest_res).model_dump() == SharedChordLyricsSuggestResponse(**suggest_res).model_dump()
 
 
 # ============================================================================
@@ -391,3 +412,239 @@ def test_youtube_resolver_timeout_returns_safe_empty() -> None:
     assert res["success"] is False
     assert res["video_id"] is None
     assert res["embed_url"] is None
+
+
+# ============================================================================
+# 5. Fast Autocomplete / Typeahead Suggestions Tests
+# ============================================================================
+
+
+def test_suggest_prefix_ranking_photogr_prioritizes_photograph() -> None:
+    lrclib_items = [
+        {
+            "id": 101,
+            "trackName": "Best Photograph",
+            "artistName": "Some Band",
+            "plainLyrics": "Look at this photograph",
+        },
+        {
+            "id": 102,
+            "trackName": "Memories of Photogr",
+            "artistName": "Another Artist",
+            "plainLyrics": "In a frame",
+        },
+        {
+            "id": 103,
+            "trackName": "Photographic",
+            "artistName": "Depeche Mode",
+            "plainLyrics": "Lyrics mentioning nothing",
+        },
+        {
+            "id": 104,
+            "trackName": "Photograph",
+            "artistName": "Ed Sheeran",
+            "plainLyrics": "Loving can hurt",
+        },
+        {
+            "id": 105,
+            "trackName": "Myphotogr Tune",
+            "artistName": "Indie Band",
+            "plainLyrics": "Substring match only",
+        },
+    ]
+
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        return_value=_mock_http_response(json_data=lrclib_items),
+    ) as mock_get:
+        suggestions = suggest_songs_for_query("photogr", limit=8)
+
+    assert len(suggestions) == 5
+    assert suggestions[0].title == "Photograph"
+    assert suggestions[0].artist == "Ed Sheeran"
+    # Prefix matches ("Photograph", "Photographic") must outrank word-boundary & substring matches
+    titles = [item.title for item in suggestions]
+    assert titles.index("Photograph") < titles.index("Best Photograph")
+    assert titles.index("Photographic") < titles.index("Best Photograph")
+    assert titles.index("Best Photograph") < titles.index("Myphotogr Tune")
+    assert mock_get.call_count == 1
+    assert mock_get.call_args.kwargs["timeout"] == 2.5
+
+
+def test_suggest_prioritizes_has_chords_on_equal_score() -> None:
+    from app.services.chords_lyrics_service import _chord_sheet_cache
+
+    _chord_sheet_cache.set(
+        "photographic::depeche mode",
+        {"lyrics_with_chords": "[Am]White house", "key": "Am", "chord_source": "ChordTela"},
+    )
+    lrclib_items = [
+        {
+            "id": 111,
+            "trackName": "Photograph",
+            "artistName": "Ed Sheeran",
+            "plainLyrics": "Loving can hurt",
+        },
+        {
+            "id": 112,
+            "trackName": "Photographic",
+            "artistName": "Depeche Mode",
+            "plainLyrics": "White house",
+        },
+    ]
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        return_value=_mock_http_response(json_data=lrclib_items),
+    ):
+        suggestions = suggest_songs_for_query("photogr", limit=8)
+
+    assert len(suggestions) == 2
+    assert suggestions[0].title == "Photographic"
+    assert suggestions[0].has_chords is True
+    assert suggestions[1].title == "Photograph"
+    assert suggestions[1].has_chords is False
+
+
+def test_suggest_deduplicates_title_and_artist_preferring_verified_and_chords() -> None:
+    lrclib_items = [
+        {
+            "id": 201,
+            "trackName": "  Perfect ",
+            "artistName": "ed sheeran",
+            "plainLyrics": "I found a love for me",
+        },
+        {
+            "id": 202,
+            "trackName": "Perfect",
+            "artistName": "Ed Sheeran",
+            "plainLyrics": "Duplicate LRCLIB entry",
+        },
+        {
+            "id": 203,
+            "trackName": "Perfect Strangers",
+            "artistName": "Jonas Blue",
+            "plainLyrics": "Maybe we are perfect strangers",
+        },
+        {
+            "id": 204,
+            "trackName": "perfect strangers",
+            "artistName": "jonas blue",
+            "plainLyrics": "Duplicate LRCLIB entry",
+        },
+    ]
+
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        return_value=_mock_http_response(json_data=lrclib_items),
+    ):
+        suggestions = suggest_songs_for_query("perf", limit=8)
+
+    # Expect exactly 2 deduplicated songs: Perfect (Ed Sheeran) and Perfect Strangers (Jonas Blue)
+    assert len(suggestions) == 2
+    assert suggestions[0].id == "builtin-ed-sheeran-perfect"
+    assert suggestions[0].title == "Perfect"
+    assert suggestions[0].has_chords is True
+    assert suggestions[0].source == "Arpegia Verified Chords"
+    assert suggestions[1].title == "Perfect Strangers"
+    assert suggestions[1].has_chords is False
+
+
+def test_suggest_short_query_under_two_chars_skips_external_lrclib() -> None:
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        side_effect=AssertionError("External LRCLIB must not be called for queries < 2 chars"),
+    ) as mock_get:
+        empty_res = suggest_songs_for_query("   ")
+        assert empty_res == []
+
+        single_char_res = suggest_songs_for_query("d")
+        assert len(single_char_res) == 1
+        assert single_char_res[0].id == "builtin-sheila-dan"
+        assert single_char_res[0].title == "Dan"
+        assert single_char_res[0].has_chords is True
+        assert mock_get.call_count == 0
+
+
+def test_suggest_graceful_fallback_on_lrclib_timeout_or_error() -> None:
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        side_effect=requests.Timeout("LRCLIB timed out"),
+    ):
+        # Should still return matching verified built-in song without raising
+        suggestions = suggest_songs_for_query("perf", limit=8)
+
+    assert len(suggestions) == 1
+    assert suggestions[0].id == "builtin-ed-sheeran-perfect"
+    assert suggestions[0].title == "Perfect"
+
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        side_effect=requests.ConnectionError("Network down"),
+    ):
+        empty_suggestions = suggest_songs_for_query("photogr", limit=8)
+
+    assert empty_suggestions == []
+
+
+def test_suggest_ttl_cache_and_japanese_regex_without_pykakasi() -> None:
+    lrclib_items = [
+        {
+            "id": 301,
+            "trackName": "好きだから。",
+            "artistName": "『ユイカ』",
+            "plainLyrics": "かっこいいから好きなんじゃない。",
+        }
+    ]
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        return_value=_mock_http_response(json_data=lrclib_items),
+    ) as mock_get, patch(
+        "app.services.chords_lyrics_service.transliterate_japanese_preserving_chords",
+        side_effect=AssertionError("pykakasi must not run in /suggest"),
+    ):
+        first = suggest_songs_for_query("  好き  ", limit=5)
+        second = suggest_songs_for_query("好き", limit=5)
+
+    assert len(first) == 1
+    assert first[0].has_japanese is True
+    assert first == second
+    assert mock_get.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_suggest_endpoint_returns_valid_schema_and_enforces_limit(
+    client: AsyncClient,
+) -> None:
+    lrclib_items = [
+        {
+            "id": 501,
+            "trackName": "Photograph",
+            "artistName": "Ed Sheeran",
+            "plainLyrics": "Loving can hurt",
+        },
+        {
+            "id": 502,
+            "trackName": "A Photograph of You",
+            "artistName": "Depeche Mode",
+            "plainLyrics": "Look at this",
+        },
+    ]
+    with patch(
+        "app.services.chords_lyrics_service.requests.get",
+        return_value=_mock_http_response(json_data=lrclib_items),
+    ):
+        res = await client.get("/api/v1/chords-lyrics/suggest", params={"q": "photogr", "limit": 8})
+
+    assert res.status_code == 200
+    parsed = ChordLyricsSuggestResponse(**res.json())
+    assert parsed.query == "photogr"
+    assert len(parsed.suggestions) == 2
+    assert parsed.suggestions[0].title == "Photograph"
+    assert parsed.suggestions[0].artist == "Ed Sheeran"
+
+    # Limit bounds (1..15) validated by FastAPI
+    res_low = await client.get("/api/v1/chords-lyrics/suggest", params={"q": "photogr", "limit": 0})
+    assert res_low.status_code == 422
+
+    res_high = await client.get("/api/v1/chords-lyrics/suggest", params={"q": "photogr", "limit": 16})
+    assert res_high.status_code == 422

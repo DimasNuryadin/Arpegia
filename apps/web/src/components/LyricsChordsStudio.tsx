@@ -39,12 +39,85 @@ import {
   api,
   LyricsTranslatedLine,
   resolveLyricsYouTubeVideo,
+  suggestLyricsSongs,
   transliterateLyricsToRomaji,
 } from "@/lib/api";
-import { ChordLyricsSongItem, DEFAULT_GUITAR_TUNING } from "@/types";
+import {
+  ChordLyricsSongItem,
+  ChordLyricsSuggestion,
+  DEFAULT_GUITAR_TUNING,
+} from "@/types";
 
 const YOUTUBE_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const JAPANESE_CHAR_RE = /[\u3040-\u30ff\u4e00-\u9faf]/;
+const SUGGEST_LISTBOX_ID = "lyrics-suggest-listbox";
+const SUGGEST_DEBOUNCE_MS = 250;
+const SUGGEST_MIN_QUERY_LENGTH = 2;
+
+function getSuggestOptionId(index: number): string {
+  return `lyrics-suggest-option-${index}`;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderHighlightedText(text: string, query: string): React.ReactNode {
+  const trimmed = query.trim();
+  if (!trimmed || !text) return text;
+
+  const rawTerms = [
+    trimmed,
+    ...trimmed.split(/\s+/).filter((token) => token.length >= 2),
+  ];
+  const uniqueTerms = Array.from(
+    new Set(rawTerms.map((term) => term.toLowerCase()))
+  )
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+
+  if (uniqueTerms.length === 0) return text;
+
+  const regex = new RegExp(`(${uniqueTerms.join("|")})`, "gi");
+  const parts = text.split(regex);
+
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (idx % 2 !== 1) {
+      return <React.Fragment key={idx}>{part}</React.Fragment>;
+    }
+    return (
+      <mark
+        key={idx}
+        className="bg-emerald-500/20 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200 font-semibold rounded-[3px] px-0.5"
+      >
+        {part}
+      </mark>
+    );
+  });
+}
+
+function findMatchingSong(
+  items: ChordLyricsSongItem[],
+  suggestion: ChordLyricsSuggestion
+): ChordLyricsSongItem | undefined {
+  const byId = items.find((song) => song.id === suggestion.id);
+  if (byId) return byId;
+
+  const normalize = (value: string) => value.trim().toLowerCase();
+  const targetTitle = normalize(suggestion.title);
+  const targetArtist = normalize(suggestion.artist);
+
+  const byTitleAndArtist = items.find(
+    (song) =>
+      normalize(song.title) === targetTitle &&
+      normalize(song.artist) === targetArtist
+  );
+  if (byTitleAndArtist) return byTitleAndArtist;
+
+  const byTitle = items.find((song) => normalize(song.title) === targetTitle);
+  return byTitle ?? items[0];
+}
 
 type JapaneseDisplayMode = "original" | "romaji" | "interlinear";
 type TranslateDisplayMode = "bilingual" | "translated" | "original";
@@ -141,6 +214,22 @@ export function LyricsChordsStudio() {
   const [searchResults, setSearchResults] = useState<ChordLyricsSongItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+
+  // Typeahead Combobox Suggestions State
+  const [suggestions, setSuggestions] = useState<ChordLyricsSuggestion[]>([]);
+  const [isSuggestOpen, setIsSuggestOpen] = useState(false);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [hasCompletedSuggest, setHasCompletedSuggest] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const suggestRequestIdRef = useRef(0);
+  const suppressedSuggestQueryRef = useRef<string | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchRequestIdRef = useRef(0);
 
   const [selectedSong, setSelectedSong] = useState<ChordLyricsSongItem | null>(
     null
@@ -282,30 +371,268 @@ export function LyricsChordsStudio() {
     return [resolveDynamicChordDiagram(inspectedChord)];
   }, [inspectedChord]);
 
+  const handleSelectSong = useCallback((song: ChordLyricsSongItem) => {
+    setSelectedSong(song);
+    setSemitones(0);
+    setTranslatedLines(null);
+    setTranslateError(null);
+    setIsEditingContent(false);
+    setIsAutoScrolling(false);
+    setInspectedChord(null);
+    setJapaneseMode("interlinear");
+    setYoutubeInput("");
+    setYoutubeInputError(null);
+  }, []);
+
   const handleSearch = useCallback(
-    async (queryOverride?: string) => {
+    async (
+      queryOverride?: string,
+      targetSuggestion?: ChordLyricsSuggestion
+    ) => {
       const q = queryOverride !== undefined ? queryOverride : searchQuery;
+
+      // Cancel any pending typeahead suggest request and close dropdown
+      suggestAbortRef.current?.abort();
+      suggestAbortRef.current = null;
+      suggestRequestIdRef.current += 1;
+      setIsSuggestOpen(false);
+      setIsSuggesting(false);
+      setActiveSuggestionIndex(-1);
+
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      const requestId = ++searchRequestIdRef.current;
+
       setIsSearching(true);
       setSearchError(null);
       try {
-        const data = await api.searchLyricsChords(q);
+        const data = await api.searchLyricsChords(q, controller.signal);
+        if (
+          controller.signal.aborted ||
+          requestId !== searchRequestIdRef.current
+        ) {
+          return;
+        }
         const items = data.results || [];
         setSearchResults(items);
-        if (items.length > 0 && !q) {
+        if (targetSuggestion) {
+          const matched = findMatchingSong(items, targetSuggestion);
+          if (matched) {
+            handleSelectSong(matched);
+          }
+        } else if (items.length > 0 && !q) {
           setSelectedSong((prev) => prev ?? items[0]);
         }
       } catch (err) {
+        if (
+          controller.signal.aborted ||
+          requestId !== searchRequestIdRef.current
+        ) {
+          return;
+        }
+        if (err instanceof Error && err.name === "AbortError") return;
         setSearchError(
           err instanceof Error
             ? `Gagal mencari lagu: ${err.message}. Pastikan backend FastAPI berjalan.`
             : "Gagal menghubungi server pencarian lirik."
         );
       } finally {
-        setIsSearching(false);
+        if (requestId === searchRequestIdRef.current) {
+          setIsSearching(false);
+        }
       }
     },
-    [searchQuery]
+    [searchQuery, handleSelectSong]
   );
+
+  const handleSelectSuggestion = useCallback(
+    (item: ChordLyricsSuggestion) => {
+      const nextQuery = `${item.title} ${item.artist}`.trim();
+      suppressedSuggestQueryRef.current = nextQuery;
+      setSearchQuery(nextQuery);
+      setSuggestions([]);
+      setIsSuggestOpen(false);
+      setActiveSuggestionIndex(-1);
+      setHasCompletedSuggest(false);
+      setSuggestError(null);
+      void handleSearch(nextQuery, item);
+    },
+    [handleSearch]
+  );
+
+  const clearSuggestState = useCallback(() => {
+    suggestAbortRef.current?.abort();
+    suggestAbortRef.current = null;
+    suggestRequestIdRef.current += 1;
+    setSuggestions([]);
+    setIsSuggestOpen(false);
+    setIsSuggesting(false);
+    setHasCompletedSuggest(false);
+    setSuggestError(null);
+    setActiveSuggestionIndex(-1);
+  }, []);
+
+  const handleSearchInputChange = (nextValue: string) => {
+    suppressedSuggestQueryRef.current = null;
+    setSearchQuery(nextValue);
+
+    const trimmed = nextValue.trim();
+    if (trimmed.length < SUGGEST_MIN_QUERY_LENGTH) {
+      clearSuggestState();
+    } else {
+      setActiveSuggestionIndex(-1);
+      setIsSuggesting(true);
+      setSuggestError(null);
+      setHasCompletedSuggest(false);
+    }
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      if (suggestions.length > 0) {
+        e.preventDefault();
+        if (!isSuggestOpen) {
+          setIsSuggestOpen(true);
+          setActiveSuggestionIndex(0);
+        } else {
+          setActiveSuggestionIndex((prev) =>
+            prev < suggestions.length - 1 ? prev + 1 : 0
+          );
+        }
+      }
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      if (suggestions.length > 0) {
+        e.preventDefault();
+        if (!isSuggestOpen) {
+          setIsSuggestOpen(true);
+          setActiveSuggestionIndex(suggestions.length - 1);
+        } else {
+          setActiveSuggestionIndex((prev) =>
+            prev > 0 ? prev - 1 : suggestions.length - 1
+          );
+        }
+      }
+      return;
+    }
+
+    if (e.key === "Enter") {
+      if (
+        isSuggestOpen &&
+        activeSuggestionIndex >= 0 &&
+        activeSuggestionIndex < suggestions.length
+      ) {
+        e.preventDefault();
+        handleSelectSuggestion(suggestions[activeSuggestionIndex]);
+      }
+      return;
+    }
+
+    if (e.key === "Escape") {
+      if (isSuggestOpen) {
+        e.preventDefault();
+        setIsSuggestOpen(false);
+        setActiveSuggestionIndex(-1);
+      }
+    }
+  };
+
+  // Debounced 250ms typeahead suggestions with AbortController + sequence guard
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (
+      trimmed.length < SUGGEST_MIN_QUERY_LENGTH ||
+      (suppressedSuggestQueryRef.current !== null &&
+        trimmed === suppressedSuggestQueryRef.current)
+    ) {
+      return;
+    }
+
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
+    const requestId = ++suggestRequestIdRef.current;
+
+    const timer = setTimeout(() => {
+      suggestLyricsSongs(trimmed, 8, controller.signal)
+        .then((res) => {
+          if (
+            controller.signal.aborted ||
+            requestId !== suggestRequestIdRef.current
+          ) {
+            return;
+          }
+          setSuggestions(res.suggestions || []);
+          setActiveSuggestionIndex(-1);
+          setIsSuggestOpen(true);
+          setHasCompletedSuggest(true);
+          setIsSuggesting(false);
+        })
+        .catch((err) => {
+          if (
+            controller.signal.aborted ||
+            requestId !== suggestRequestIdRef.current
+          ) {
+            return;
+          }
+          if (err instanceof Error && err.name === "AbortError") return;
+          setSuggestions([]);
+          setActiveSuggestionIndex(-1);
+          setSuggestError(
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat saran pencarian."
+          );
+          setIsSuggestOpen(true);
+          setHasCompletedSuggest(true);
+          setIsSuggesting(false);
+        });
+    }, SUGGEST_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      if (suggestAbortRef.current === controller) {
+        suggestAbortRef.current = null;
+      }
+    };
+  }, [searchQuery]);
+
+  // Close suggestions dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsSuggestOpen(false);
+        setActiveSuggestionIndex(-1);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
+  // Scroll highlighted option into view during keyboard navigation
+  useEffect(() => {
+    if (!isSuggestOpen || activeSuggestionIndex < 0) return;
+    const activeEl = document.getElementById(
+      getSuggestOptionId(activeSuggestionIndex)
+    );
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [activeSuggestionIndex, isSuggestOpen]);
+
+  // Abort any active manual search on unmount
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   // Load initial curated songs on mount
   useEffect(() => {
@@ -462,19 +789,6 @@ export function LyricsChordsStudio() {
     }, 60);
     return () => clearInterval(interval);
   }, [isAutoScrolling]);
-
-  const handleSelectSong = (song: ChordLyricsSongItem) => {
-    setSelectedSong(song);
-    setSemitones(0);
-    setTranslatedLines(null);
-    setTranslateError(null);
-    setIsEditingContent(false);
-    setIsAutoScrolling(false);
-    setInspectedChord(null);
-    setJapaneseMode("interlinear");
-    setYoutubeInput("");
-    setYoutubeInputError(null);
-  };
 
   const handleCreateCustomSong = () => {
     const initialContent = `[Verse 1]
@@ -641,46 +955,235 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
         </button>
       </div>
 
-      {/* Search Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSearch();
-        }}
-        className="flex items-center gap-2"
-      >
-        <div className="relative flex-1 min-w-0">
-          <label htmlFor="lyrics-search-input" className="sr-only">
-            Cari judul lagu atau nama artis
-          </label>
-          <Search
-            className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            id="lyrics-search-input"
-            name="song-search"
-            type="text"
-            autoComplete="off"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari judul lagu atau artis (contoh: Sukidakara Yuika, Sheila On 7, Ed Sheeran…)"
-            className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border-strong bg-surface text-sm text-ink-primary placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={isSearching}
-          className="px-4 py-2.5 rounded-lg bg-ink-primary hover:opacity-90 disabled:opacity-60 text-canvas text-xs sm:text-sm font-mono font-semibold transition-opacity active:scale-[0.98] cursor-pointer flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+      {/* Search Bar with Accessible Typeahead Combobox */}
+      <div ref={searchContainerRef} className="relative">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSearch();
+          }}
+          className="flex items-center gap-2"
         >
-          {isSearching ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Search className="w-4 h-4" aria-hidden="true" />
+          <div className="relative flex-1 min-w-0">
+            <label htmlFor="lyrics-search-input" className="sr-only">
+              Cari judul lagu atau nama artis
+            </label>
+            <Search
+              className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              id="lyrics-search-input"
+              name="song-search"
+              type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-expanded={isSuggestOpen && suggestions.length > 0}
+              aria-controls={
+                isSuggestOpen && suggestions.length > 0
+                  ? SUGGEST_LISTBOX_ID
+                  : undefined
+              }
+              aria-activedescendant={
+                isSuggestOpen &&
+                activeSuggestionIndex >= 0 &&
+                activeSuggestionIndex < suggestions.length
+                  ? getSuggestOptionId(activeSuggestionIndex)
+                  : undefined
+              }
+              autoComplete="off"
+              spellCheck={false}
+              value={searchQuery}
+              onChange={(e) => handleSearchInputChange(e.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              onFocus={() => {
+                if (
+                  searchQuery.trim().length >= SUGGEST_MIN_QUERY_LENGTH &&
+                  suppressedSuggestQueryRef.current === null &&
+                  (suggestions.length > 0 || hasCompletedSuggest)
+                ) {
+                  setIsSuggestOpen(true);
+                }
+              }}
+              onBlur={(e) => {
+                const nextFocused = e.relatedTarget as Node | null;
+                if (
+                  nextFocused &&
+                  searchContainerRef.current &&
+                  !searchContainerRef.current.contains(nextFocused)
+                ) {
+                  setIsSuggestOpen(false);
+                  setActiveSuggestionIndex(-1);
+                }
+              }}
+              placeholder="Cari judul lagu atau artis (contoh: Sukidakara Yuika, Sheila On 7, Ed Sheeran…)"
+              className="w-full pl-10 pr-16 py-2.5 rounded-lg border border-border-strong bg-surface text-sm text-ink-primary placeholder:text-ink-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+            />
+            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+              {isSuggesting && (
+                <Loader2
+                  className="w-3.5 h-3.5 animate-spin text-ink-muted"
+                  aria-hidden="true"
+                />
+              )}
+              {searchQuery.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    suppressedSuggestQueryRef.current = null;
+                    setSearchQuery("");
+                    clearSuggestState();
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Hapus kata kunci pencarian"
+                  className="p-1 rounded-md text-ink-muted hover:text-ink-primary hover:bg-elevated transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={isSearching}
+            className="px-4 py-2.5 rounded-lg bg-ink-primary hover:opacity-90 disabled:opacity-60 text-canvas text-xs sm:text-sm font-mono font-semibold transition-opacity active:scale-[0.98] cursor-pointer flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+          >
+            {isSearching ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Search className="w-4 h-4" aria-hidden="true" />
+            )}
+            <span>{isSearching ? "Mencari…" : "Cari"}</span>
+          </button>
+        </form>
+
+        {/* Typeahead Dropdown */}
+        {isSuggestOpen &&
+          searchQuery.trim().length >= SUGGEST_MIN_QUERY_LENGTH && (
+            <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-xl border border-border-strong bg-surface shadow-lg shadow-black/10 dark:shadow-black/45 overflow-hidden">
+              {suggestions.length > 0 ? (
+                <>
+                  <div
+                    id={SUGGEST_LISTBOX_ID}
+                    role="listbox"
+                    aria-label="Rekomendasi lagu dan artis"
+                    className="max-h-80 overflow-y-auto p-1.5 space-y-0.5 overscroll-contain"
+                  >
+                    {suggestions.map((item, idx) => {
+                      const isActive = activeSuggestionIndex === idx;
+                      return (
+                        <button
+                          key={`${item.id}-${idx}`}
+                          id={getSuggestOptionId(idx)}
+                          type="button"
+                          role="option"
+                          tabIndex={-1}
+                          aria-selected={isActive}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => setActiveSuggestionIndex(idx)}
+                          onClick={() => handleSelectSuggestion(item)}
+                          className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                            isActive
+                              ? "bg-elevated text-ink-primary ring-1 ring-emerald-600/35 dark:ring-emerald-500/40"
+                              : "text-ink-primary hover:bg-elevated/70"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <Music2
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isActive
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-ink-muted"
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium truncate text-ink-primary">
+                                {renderHighlightedText(item.title, searchQuery)}
+                              </p>
+                              <p className="text-xs truncate text-ink-secondary">
+                                {renderHighlightedText(item.artist, searchQuery)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {item.has_japanese && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/12 border border-amber-600/25 dark:border-amber-500/30 text-amber-700 dark:text-amber-300">
+                                JP
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium border ${
+                                item.has_chords
+                                  ? "bg-emerald-500/12 border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                                  : "bg-sky-500/12 border-sky-600/25 dark:border-sky-500/30 text-sky-700 dark:text-sky-300"
+                              }`}
+                            >
+                              {item.has_chords ? (
+                                <CheckCircle2
+                                  className="w-2.5 h-2.5"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <BookOpenText
+                                  className="w-2.5 h-2.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>{item.has_chords ? "Chord" : "Lirik"}</span>
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="px-3 py-1.5 border-t border-border-subtle bg-inset flex items-center justify-between text-[10px] font-mono text-ink-muted">
+                    <span className="tabular-nums">
+                      {suggestions.length} saran lagu
+                    </span>
+                    <span className="hidden sm:inline">
+                      ↑↓ Pilih · Enter Muat · Esc Tutup
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="px-3.5 py-3 text-xs font-mono text-ink-muted flex items-center gap-2"
+                >
+                  {suggestError ? (
+                    <>
+                      <AlertCircle
+                        className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-rose-700 dark:text-rose-300">
+                        Saran tidak tersedia ({suggestError})
+                      </span>
+                    </>
+                  ) : isSuggesting ? (
+                    <>
+                      <Loader2
+                        className="w-3.5 h-3.5 animate-spin shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Mencari saran lagu…</span>
+                    </>
+                  ) : (
+                    <span>
+                      Tidak ada saran instan — tekan Enter untuk cari penuh.
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           )}
-          <span>{isSearching ? "Mencari…" : "Cari"}</span>
-        </button>
-      </form>
+      </div>
 
       {searchError && (
         <div
@@ -705,7 +1208,9 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
               <button
                 type="button"
                 onClick={() => {
+                  suppressedSuggestQueryRef.current = null;
                   setSearchQuery("");
+                  clearSuggestState();
                   handleSearch("");
                 }}
                 className="text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded"
