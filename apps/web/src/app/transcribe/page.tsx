@@ -22,6 +22,7 @@ export default function TranscribePage() {
     currentTime,
     isPlaying,
     seekRequest,
+    pauseRequest,
     uploadState,
     showUploadZone,
     setShowUploadZone,
@@ -33,6 +34,7 @@ export default function TranscribePage() {
     handleActiveChordChange,
     handlePlaybackTimeChange,
     handleSeekFromTab,
+    handlePauseMainPlayer,
   } = useStudio();
 
   return (
@@ -113,6 +115,7 @@ export default function TranscribePage() {
               }
               onPlaybackTimeChange={handlePlaybackTimeChange}
               seekRequest={seekRequest}
+              pauseRequest={pauseRequest}
             />
           </section>
 
@@ -127,6 +130,7 @@ export default function TranscribePage() {
               currentTime={currentTime}
               isMainPlayerPlaying={isPlaying}
               onSeekMainPlayer={handleSeekFromTab}
+              onPauseMainPlayer={handlePauseMainPlayer}
               onUpdateTablature={handleUpdateTablature}
               onExportFormat={handleExportFormat}
             />

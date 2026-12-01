@@ -21,7 +21,12 @@ import {
   Music4,
 } from "lucide-react";
 import { ChordData } from "../types";
-import { guitarSynth, DEFAULT_GUITAR_VOLUME } from "../lib/synth";
+import {
+  guitarSynth,
+  DEFAULT_GUITAR_VOLUME,
+  MAX_GUITAR_VOLUME,
+  clampGuitarVolume,
+} from "../lib/synth";
 
 interface AudioPlayerTimelineProps {
   chords: ChordData[];
@@ -32,6 +37,7 @@ interface AudioPlayerTimelineProps {
   onSelectChordForVoicing?: (chord: ChordData) => void;
   onPlaybackTimeChange?: (currentTime: number, isPlaying: boolean) => void;
   seekRequest?: { time: number; seq: number } | null;
+  pauseRequest?: { seq: number } | null;
 }
 
 export function AudioPlayerTimeline({
@@ -43,16 +49,19 @@ export function AudioPlayerTimeline({
   onSelectChordForVoicing,
   onPlaybackTimeChange,
   seekRequest,
+  pauseRequest,
 }: AudioPlayerTimelineProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [volume, setVolume] = useState(0.5); // Default to 50% so background song does not overpower generated chords!
+  const [volume, setVolume] = useState(0.5); // Default to 50% so background song does not overpower generated chords
   const [isMuted, setIsMuted] = useState(false);
   const [guitarVolume, setGuitarVolume] = useState<number>(() => {
-    return typeof guitarSynth?.getGuitarVolume === "function"
-      ? guitarSynth.getGuitarVolume()
-      : DEFAULT_GUITAR_VOLUME;
+    const current =
+      typeof guitarSynth?.getGuitarVolume === "function"
+        ? guitarSynth.getGuitarVolume()
+        : DEFAULT_GUITAR_VOLUME;
+    return clampGuitarVolume(current);
   });
   const [synthAuditionEnabled, setSynthAuditionEnabled] = useState(true);
 
@@ -66,6 +75,7 @@ export function AudioPlayerTimeline({
   const animFrameRef = useRef<number | null>(null);
   const lastSynthChordRef = useRef<string | null>(null);
   const lastHandledSeekSeqRef = useRef<number>(0);
+  const lastHandledPauseSeqRef = useRef<number>(0);
   const lastNotifiedTimeRef = useRef<number>(-1);
 
   useEffect(() => {
@@ -104,12 +114,43 @@ export function AudioPlayerTimeline({
     );
   }, [chords, currentTime]);
 
+  // Pause HTML audio immediately if an external pause request arrives (e.g., TablatureViewer Play Tab)
+  useEffect(() => {
+    if (pauseRequest && pauseRequest.seq !== lastHandledPauseSeqRef.current) {
+      lastSynthChordRef.current = null;
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+    }
+  }, [pauseRequest]);
+
+  // Reset tracked synth chord whenever playback is paused or stopped
+  useEffect(() => {
+    if (!isPlaying) {
+      lastSynthChordRef.current = null;
+    }
+  }, [isPlaying]);
+
   useEffect(() => {
     let lastTimestamp = performance.now();
 
     const loop = (timestamp: number) => {
       const delta = (timestamp - lastTimestamp) / 1000;
       lastTimestamp = timestamp;
+
+      if (
+        pauseRequest &&
+        pauseRequest.seq !== lastHandledPauseSeqRef.current
+      ) {
+        lastHandledPauseSeqRef.current = pauseRequest.seq;
+        lastSynthChordRef.current = null;
+        if (audioRef.current && !audioRef.current.paused) {
+          audioRef.current.pause();
+        }
+        setIsPlaying(false);
+        animFrameRef.current = requestAnimationFrame(loop);
+        return;
+      }
 
       if (
         seekRequest &&
@@ -130,6 +171,7 @@ export function AudioPlayerTimeline({
             Math.abs(prev - audioCurrent) > 0.02 ? audioCurrent : prev
           );
           if (audioRef.current.ended) {
+            lastSynthChordRef.current = null;
             setIsPlaying(false);
             setCurrentTime(0);
           }
@@ -137,6 +179,7 @@ export function AudioPlayerTimeline({
           setCurrentTime((prev) => {
             const next = prev + delta * playbackRate;
             if (next >= totalDuration) {
+              lastSynthChordRef.current = null;
               setIsPlaying(false);
               return 0;
             }
@@ -155,10 +198,14 @@ export function AudioPlayerTimeline({
         cancelAnimationFrame(animFrameRef.current);
       }
     };
-  }, [isPlaying, audioUrl, playbackRate, totalDuration, seekRequest]);
+  }, [isPlaying, audioUrl, playbackRate, totalDuration, seekRequest, pauseRequest]);
 
   useEffect(() => {
     onActiveChordChange?.(activeChord);
+
+    if (pauseRequest && pauseRequest.seq !== lastHandledPauseSeqRef.current) {
+      return;
+    }
 
     if (
       isPlaying &&
@@ -169,7 +216,13 @@ export function AudioPlayerTimeline({
       lastSynthChordRef.current = activeChord.chord;
       guitarSynth.playChord(activeChord.chord, 1.8);
     }
-  }, [activeChord, isPlaying, synthAuditionEnabled, onActiveChordChange]);
+  }, [
+    activeChord,
+    isPlaying,
+    synthAuditionEnabled,
+    onActiveChordChange,
+    pauseRequest,
+  ]);
 
   useEffect(() => {
     if (!followPlayhead || !timelineScrollRef.current) return;
@@ -205,7 +258,11 @@ export function AudioPlayerTimeline({
   }, [audioUrl]);
 
   const safePause = useCallback(async () => {
-    if (!audioRef.current) return;
+    lastSynthChordRef.current = null;
+    if (!audioRef.current) {
+      setIsPlaying(false);
+      return;
+    }
     if (playPromiseRef.current) {
       try {
         await playPromiseRef.current;
@@ -223,10 +280,19 @@ export function AudioPlayerTimeline({
       if (!audioRef.current.paused) {
         safePause();
       } else {
+        guitarSynth.stopTabPlayback();
         safePlay();
       }
     } else {
-      setIsPlaying((prev) => !prev);
+      setIsPlaying((prev) => {
+        const next = !prev;
+        if (next) {
+          guitarSynth.stopTabPlayback();
+        } else {
+          lastSynthChordRef.current = null;
+        }
+        return next;
+      });
     }
   }, [audioUrl, safePause, safePlay]);
 
@@ -250,6 +316,9 @@ export function AudioPlayerTimeline({
   }, [togglePlay]);
 
   useEffect(() => {
+    if (pauseRequest && pauseRequest.seq !== lastHandledPauseSeqRef.current) {
+      return;
+    }
     if (
       Math.abs(currentTime - lastNotifiedTimeRef.current) >= 0.05 ||
       !isPlaying
@@ -257,7 +326,7 @@ export function AudioPlayerTimeline({
       lastNotifiedTimeRef.current = currentTime;
       onPlaybackTimeChange?.(currentTime, isPlaying);
     }
-  }, [currentTime, isPlaying, onPlaybackTimeChange]);
+  }, [currentTime, isPlaying, onPlaybackTimeChange, pauseRequest]);
 
   const seekTo = useCallback(
     (timestamp: number) => {
@@ -372,7 +441,10 @@ export function AudioPlayerTimeline({
 
             <button
               type="button"
-              onClick={() => seekTo(0)}
+              onClick={() => {
+                lastSynthChordRef.current = null;
+                seekTo(0);
+              }}
               title="Restart track"
               aria-label="Restart track"
               className="flex items-center justify-center w-9 h-9 rounded-lg bg-inset hover:bg-elevated text-ink-muted hover:text-ink-primary border border-border-subtle transition-colors active:scale-[0.96] cursor-pointer"
@@ -509,7 +581,7 @@ export function AudioPlayerTimeline({
 
           <div className="h-4 w-px bg-border-subtle hidden sm:block" />
 
-          {/* 2. Guitar Chord Synth Volume (Boostable up to 200%) */}
+          {/* 2. Guitar Chord Synth Volume (0–100% clean headroom) */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -532,14 +604,14 @@ export function AudioPlayerTimeline({
             <input
               type="range"
               min="0"
-              max="2.0"
+              max={MAX_GUITAR_VOLUME}
               step="0.05"
               value={synthAuditionEnabled ? guitarVolume : 0}
               aria-label="Chord synth volume"
               onChange={(e) => {
-                const val = parseFloat(e.target.value);
+                const val = clampGuitarVolume(parseFloat(e.target.value));
                 setGuitarVolume(val);
-                setSynthAuditionEnabled(true);
+                setSynthAuditionEnabled(val > 0);
                 guitarSynth?.setGuitarVolume?.(val);
               }}
               className="w-20 sm:w-28 h-1.5 accent-emerald-500 rounded-lg cursor-pointer"
@@ -559,13 +631,13 @@ export function AudioPlayerTimeline({
             onClick={() => {
               setVolume(0);
               setIsMuted(true);
-              setGuitarVolume(1.5);
+              setGuitarVolume(0.85);
               setSynthAuditionEnabled(true);
-              guitarSynth?.setGuitarVolume?.(1.5);
+              guitarSynth?.setGuitarVolume?.(0.85);
               if (audioRef.current) audioRef.current.muted = true;
             }}
             className="px-2 py-1 rounded-md bg-surface hover:bg-elevated border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
-            title="Mute backing track, listen 100% to AI guitar chords"
+            title="Mute backing track, listen to AI guitar chords (85%)"
           >
             Solo Chord
           </button>
@@ -574,16 +646,16 @@ export function AudioPlayerTimeline({
             onClick={() => {
               setVolume(0.25);
               setIsMuted(false);
-              setGuitarVolume(1.4);
+              setGuitarVolume(0.75);
               setSynthAuditionEnabled(true);
-              guitarSynth?.setGuitarVolume?.(1.4);
+              guitarSynth?.setGuitarVolume?.(0.75);
               if (audioRef.current) {
                 audioRef.current.volume = 0.25;
                 audioRef.current.muted = false;
               }
             }}
             className="px-2 py-1 rounded-md bg-surface hover:bg-elevated border border-border-subtle text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
-            title="Soft music (25%), prominent guitar chords (140%)"
+            title="Soft music (25%), prominent guitar chords (75%)"
           >
             Chord Focus
           </button>
@@ -592,16 +664,16 @@ export function AudioPlayerTimeline({
             onClick={() => {
               setVolume(0.5);
               setIsMuted(false);
-              setGuitarVolume(1.25);
+              setGuitarVolume(0.65);
               setSynthAuditionEnabled(true);
-              guitarSynth?.setGuitarVolume?.(1.25);
+              guitarSynth?.setGuitarVolume?.(0.65);
               if (audioRef.current) {
                 audioRef.current.volume = 0.5;
                 audioRef.current.muted = false;
               }
             }}
             className="px-2 py-1 rounded-md bg-surface hover:bg-elevated border border-border-subtle text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
-            title="Balanced mix (Music 50%, Guitar Chords 125%)"
+            title="Balanced mix (Music 50%, Guitar Chords 65%)"
           >
             Balanced
           </button>
@@ -707,9 +779,13 @@ export function AudioPlayerTimeline({
                     key={`${chord.chord}-${index}-${chord.start_time}`}
                     type="button"
                     onClick={() => {
+                      // Mark chord before seekTo so activeChord effect does not double-trigger playChord
+                      lastSynthChordRef.current = chord.chord;
                       seekTo(chord.start_time);
                       onSelectChordForVoicing?.(chord);
-                      guitarSynth.playChord(chord.chord);
+                      if (synthAuditionEnabled) {
+                        guitarSynth.playChord(chord.chord, 1.8);
+                      }
                     }}
                     title={`${chord.chord} (${chord.start_time.toFixed(1)}s–${chord.end_time.toFixed(1)}s) · ${(chord.confidence * 100).toFixed(0)}%`}
                     className={`group absolute inset-y-0 rounded-lg cursor-pointer flex flex-col justify-between p-2 text-left transition-colors border ${

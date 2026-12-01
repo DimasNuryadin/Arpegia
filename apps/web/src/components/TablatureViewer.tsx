@@ -18,6 +18,8 @@ import {
   GUITAR_INSTRUMENTS,
   GuitarInstrumentType,
   DEFAULT_GUITAR_VOLUME,
+  MAX_GUITAR_VOLUME,
+  clampGuitarVolume,
 } from "../lib/synth";
 import { InteractiveTabEditor } from "./InteractiveTabEditor";
 import { ExportHubBar } from "./ExportHubBar";
@@ -45,6 +47,7 @@ interface TablatureViewerProps {
   currentTime: number;
   isMainPlayerPlaying: boolean;
   onSeekMainPlayer?: (time: number) => void;
+  onPauseMainPlayer?: () => void;
   onUpdateTablature: (payload: TablatureUpdateRequest) => Promise<void>;
   onExportFormat?: (format: ExportFormat) => Promise<void>;
 }
@@ -61,6 +64,7 @@ export function TablatureViewer({
   currentTime,
   isMainPlayerPlaying,
   onSeekMainPlayer,
+  onPauseMainPlayer,
   onUpdateTablature,
   onExportFormat,
 }: TablatureViewerProps) {
@@ -73,9 +77,11 @@ export function TablatureViewer({
   const [synthSpeed, setSynthSpeed] = useState<number>(1.0);
   const [voiceFilter, setVoiceFilter] = useState<VoiceFilterMode>("all");
   const [tabSynthVolume, setTabSynthVolume] = useState<number>(() => {
-    return typeof guitarSynth?.getGuitarVolume === "function"
-      ? guitarSynth.getGuitarVolume()
-      : DEFAULT_GUITAR_VOLUME;
+    const current =
+      typeof guitarSynth?.getGuitarVolume === "function"
+        ? guitarSynth.getGuitarVolume()
+        : DEFAULT_GUITAR_VOLUME;
+    return clampGuitarVolume(current);
   });
 
   const [activeInstrument, setActiveInstrument] =
@@ -156,6 +162,15 @@ export function TablatureViewer({
       guitarSynth.stopTabPlayback();
       setIsSynthPlaying(false);
       return;
+    }
+
+    // Auto-pause main audio player so main backing track + chord synth + tab synth never collide
+    if (isMainPlayerPlaying) {
+      onPauseMainPlayer?.();
+    }
+
+    if (tabSynthVolume > 0 && guitarSynth.getGuitarVolume() === 0) {
+      guitarSynth.setGuitarVolume(tabSynthVolume);
     }
 
     setIsSynthPlaying(true);
@@ -437,17 +452,18 @@ export function TablatureViewer({
               </span>
             </div>
 
-            {/* Guitar Tone Volume Slider */}
+            {/* Guitar Tone Volume Slider (0–100% clean headroom) */}
             <div className="flex items-center gap-1.5 px-2 sm:border-l border-border-subtle text-xs font-mono text-ink-muted">
               <Volume2 className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
               <input
                 type="range"
-                min="0.2"
-                max="2.0"
+                min="0"
+                max={MAX_GUITAR_VOLUME}
                 step="0.05"
                 value={tabSynthVolume}
+                aria-label="Tab guitar synth volume"
                 onChange={(e) => {
-                  const val = parseFloat(e.target.value);
+                  const val = clampGuitarVolume(parseFloat(e.target.value));
                   setTabSynthVolume(val);
                   guitarSynth?.setGuitarVolume?.(val);
                 }}

@@ -31,7 +31,73 @@ export interface GuitarInstrumentMeta {
   description: string;
 }
 
-export const DEFAULT_GUITAR_VOLUME = 1.25;
+export const DEFAULT_GUITAR_VOLUME = 0.8;
+export const MAX_GUITAR_VOLUME = 1.0;
+export const MASTER_GAIN_LEVEL = 0.88;
+export const MAX_ACTIVE_POLYPHONY = 16;
+export const CHORD_SOFT_RELEASE_SEC = 0.035;
+
+export const SAFETY_LIMITER_CONFIG = {
+  threshold: -3,
+  knee: 6,
+  ratio: 16,
+  attack: 0.005,
+  release: 0.18,
+} as const;
+
+export const SMPLR_SOUNDFONT_CONFIG = {
+  kit: "MusyngKite",
+  extraGain: 1.2,
+  volume: 95,
+} as const;
+
+export const REVERB_BUS_CONFIG = {
+  hpfHz: 150,
+  lpfHz: 3000,
+  wetGain: 0.18,
+  impulseDurationSec: 1.2,
+  decayTimeSec: 0.28,
+} as const;
+
+export const PHYSICAL_SYNTH_CONFIG = {
+  dampingQ: 0.75,
+  woodResonanceFreqHz: 215,
+  woodResonanceQ: 1.2,
+  woodResonanceGainDb: 1.5,
+  harmonicGain: 0.18,
+  pluckFadeInSec: 0.002,
+  baseVelocityScale: 0.42,
+} as const;
+
+/**
+ * Clamp guitar channel volume to safe unity headroom [0.0, 1.0].
+ */
+export function clampGuitarVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return DEFAULT_GUITAR_VOLUME;
+  return Math.max(0, Math.min(MAX_GUITAR_VOLUME, volume));
+}
+
+/**
+ * Polyphonic gain scaling so multi-string chords do not sum destructively into clipping.
+ */
+export function computePolyphonicGainScale(
+  baseGain: number,
+  numNotes: number
+): number {
+  const safeBase = Number.isFinite(baseGain) ? Math.max(0, baseGain) : 0;
+  const safeCount = Number.isFinite(numNotes)
+    ? Math.max(1, Math.floor(numNotes))
+    : 1;
+  return safeBase / Math.sqrt(safeCount);
+}
+
+/**
+ * Natural MIDI velocity range [1, 127] without artificial overdrive multipliers.
+ */
+export function clampMidiVelocity(velocity: number): number {
+  if (!Number.isFinite(velocity)) return 92;
+  return Math.max(1, Math.min(127, Math.round(velocity)));
+}
 
 export const GUITAR_INSTRUMENTS: GuitarInstrumentMeta[] = [
   {
@@ -174,15 +240,40 @@ interface SmplrInstance {
     time?: number;
     duration?: number;
     velocity?: number;
-  }) => () => void;
+    ampRelease?: number;
+    stopId?: string | number;
+  }) => (time?: number) => void;
   stop: () => void;
   ready: Promise<void>;
-  output: {
-    addEffect: (name: string, effect: unknown, mix: number) => void;
+  output?: {
+    addEffect?: (name: string, effect: unknown, mix: number) => void;
   };
 }
 
-class GuitarAudioEngine {
+interface ActiveVoiceHandle {
+  id: number;
+  group: "chord" | "single";
+  startedAt: number;
+  endsAt: number;
+  release: (fadeSeconds: number, now: number) => void;
+}
+
+export interface TriggerNoteOptions {
+  polyphonyCount?: number;
+  voiceGroup?: "chord" | "single";
+}
+
+export interface GuitarAudioEngineTestHooks {
+  createAudioContext?: () => AudioContext;
+  loadSmplrModule?: () => Promise<{
+    Soundfont: (
+      ctx: AudioContext,
+      options: Record<string, unknown>
+    ) => unknown;
+  }>;
+}
+
+export class GuitarAudioEngine {
   private ctx: AudioContext | null = null;
   private tabPlaybackRaf: number | null = null;
   private tabIsPlaying = false;
@@ -193,50 +284,89 @@ class GuitarAudioEngine {
   private activeInstrument: GuitarInstrumentType = "acoustic_guitar_steel";
   private smplrInstances: Map<GuitarInstrumentType, SmplrInstance> = new Map();
   private loadedInstruments: Set<GuitarInstrumentType> = new Set();
-  private isInitializingSoundfont = false;
+  private pendingSoundfontLoads: Map<
+    GuitarInstrumentType,
+    Promise<SmplrInstance | null>
+  > = new Map();
   private instrumentListeners: Set<
     (instrument: GuitarInstrumentType, isReady: boolean) => void
   > = new Set();
 
-  // Master Gain, Guitar Gain, Compressor & Reverb Node
+  // Master Bus: [Voices / smplr] -> guitarGain -> (Dry + Shared Reverb Bus) -> Safety Limiter -> masterGain (<= 0.90) -> ctx.destination
   private masterGain: GainNode | null = null;
   private guitarGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private reverbNode: ConvolverNode | null = null;
-  private guitarVolume = 1.25;
+  private reverbHpf: BiquadFilterNode | null = null;
+  private reverbLpf: BiquadFilterNode | null = null;
+  private reverbGain: GainNode | null = null;
+  private guitarVolume = DEFAULT_GUITAR_VOLUME;
+
+  // Voice management & polyphony cap (<= 16 active voices)
+  private activeVoices: ActiveVoiceHandle[] = [];
+  private nextVoiceId = 1;
+
+  constructor(private readonly hooks?: GuitarAudioEngineTestHooks) {}
 
   public initCtx(): AudioContext | null {
-    if (typeof window === "undefined") return null;
+    if (!this.hooks?.createAudioContext && typeof window === "undefined") {
+      return null;
+    }
     if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      this.ctx = new AudioCtx();
+      if (this.hooks?.createAudioContext) {
+        this.ctx = this.hooks.createAudioContext();
+      } else {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        this.ctx = new AudioCtx();
+      }
 
-      // Dedicated Guitar Gain Node (scales from 0.0 to 2.5)
+      // 1. Dedicated Guitar Channel Gain Node (clean unity range 0.0 – 1.0, default 0.80)
       this.guitarGain = this.ctx.createGain();
-      this.guitarGain.gain.setValueAtTime(this.guitarVolume, this.ctx.currentTime);
+      this.guitarGain.gain.setValueAtTime(
+        this.guitarVolume,
+        this.ctx.currentTime
+      );
 
-      // Studio Dynamics Limiter/Compressor to maintain warm punch without digital clipping
+      // 2. Safety Limiter (DynamicsCompressorNode) placed at end of bus before masterGain
       const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
-      compressor.knee.setValueAtTime(10, this.ctx.currentTime);
-      compressor.ratio.setValueAtTime(4.0, this.ctx.currentTime);
-      compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
-      compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+      compressor.threshold.setValueAtTime(
+        SAFETY_LIMITER_CONFIG.threshold,
+        this.ctx.currentTime
+      );
+      compressor.knee.setValueAtTime(
+        SAFETY_LIMITER_CONFIG.knee,
+        this.ctx.currentTime
+      );
+      compressor.ratio.setValueAtTime(
+        SAFETY_LIMITER_CONFIG.ratio,
+        this.ctx.currentTime
+      );
+      compressor.attack.setValueAtTime(
+        SAFETY_LIMITER_CONFIG.attack,
+        this.ctx.currentTime
+      );
+      compressor.release.setValueAtTime(
+        SAFETY_LIMITER_CONFIG.release,
+        this.ctx.currentTime
+      );
       this.compressor = compressor;
 
-      // Master output stage with boosted gain headroom
+      // 3. Safe Master Output Stage (<= 0.90, NEVER > 1.0)
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(1.8, this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(
+        MASTER_GAIN_LEVEL,
+        this.ctx.currentTime
+      );
 
-      // Routing: guitarGain -> compressor -> masterGain -> destination
+      // Master Bus Routing: guitarGain -> Safety Limiter -> masterGain -> ctx.destination
       this.guitarGain.connect(compressor);
       compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
-      // Create warm wooden acoustic convolution reverb impulse
+      // Shared post-guitarGain, pre-limiter band-limited studio reverb bus
       this.initAcousticReverb(this.ctx);
 
       // Asynchronously trigger soundfont pre-load for active instrument
@@ -252,47 +382,71 @@ class GuitarAudioEngine {
   }
 
   /**
-   * Generates a warm, wooden acoustic studio impulse response for natural guitar body decay
+   * Generates a warm, band-limited (HPF 150 Hz + LPF 3000 Hz) acoustic studio reverb bus
+   * routed strictly AFTER guitarGain and BEFORE the Safety Limiter (pre-limiter).
+   * Ensures zero reverb leak when muted (guitarGain = 0) and zero limiter bypass.
    */
   private initAcousticReverb(ctx: AudioContext) {
     try {
+      if (!this.guitarGain || !this.compressor) return;
+
       const sampleRate = ctx.sampleRate;
-      const length = Math.floor(sampleRate * 1.2); // 1.2s reverb tail
+      const length = Math.floor(
+        sampleRate * REVERB_BUS_CONFIG.impulseDurationSec
+      );
       const impulse = ctx.createBuffer(2, length, sampleRate);
       const left = impulse.getChannelData(0);
       const right = impulse.getChannelData(1);
 
-      // Exponential decay with warm wooden absorption
+      // Exponential decay with controlled amplitude to prevent convolution gain surge
       for (let i = 0; i < length; i++) {
-        const decay = Math.exp(-i / (sampleRate * 0.28));
-        const noiseL = (Math.random() * 2 - 1) * decay;
-        const noiseR = (Math.random() * 2 - 1) * decay;
-        left[i] = noiseL;
-        right[i] = noiseR;
+        const decay = Math.exp(-i / (sampleRate * REVERB_BUS_CONFIG.decayTimeSec));
+        left[i] = (Math.random() * 2 - 1) * decay * 0.5;
+        right[i] = (Math.random() * 2 - 1) * decay * 0.5;
       }
 
       const convolver = ctx.createConvolver();
       convolver.buffer = impulse;
 
-      const reverbGain = ctx.createGain();
-      reverbGain.gain.setValueAtTime(0.22, ctx.currentTime);
+      // Filter impulse return with HPF 150 Hz + LPF 3000 Hz to eliminate mud & harsh sizzle
+      const hpf = ctx.createBiquadFilter();
+      hpf.type = "highpass";
+      hpf.frequency.setValueAtTime(REVERB_BUS_CONFIG.hpfHz, ctx.currentTime);
+      hpf.Q.setValueAtTime(0.707, ctx.currentTime);
 
-      convolver.connect(reverbGain);
-      if (this.compressor) {
-        reverbGain.connect(this.compressor);
-      } else if (this.masterGain) {
-        reverbGain.connect(this.masterGain);
-      }
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = "lowpass";
+      lpf.frequency.setValueAtTime(REVERB_BUS_CONFIG.lpfHz, ctx.currentTime);
+      lpf.Q.setValueAtTime(0.707, ctx.currentTime);
+
+      const reverbGain = ctx.createGain();
+      reverbGain.gain.setValueAtTime(
+        REVERB_BUS_CONFIG.wetGain,
+        ctx.currentTime
+      );
+
+      // Shared pre-limiter reverb send: guitarGain -> convolver -> HPF(150Hz) -> LPF(3000Hz) -> reverbGain -> Safety Limiter
+      this.guitarGain.connect(convolver);
+      convolver.connect(hpf);
+      hpf.connect(lpf);
+      lpf.connect(reverbGain);
+      reverbGain.connect(this.compressor);
+
       this.reverbNode = convolver;
+      this.reverbHpf = hpf;
+      this.reverbLpf = lpf;
+      this.reverbGain = reverbGain;
     } catch {
       // Audio buffer creation fallback
     }
   }
 
   /**
-   * Dynamically loads a real sampled guitar soundfont from smplr
+   * Dynamically loads a real sampled guitar soundfont from smplr.
+   * Routed into guitarGain so it shares the post-guitarGain pre-limiter reverb bus
+   * and Safety Limiter without ever bypassing to ctx.destination.
    */
-  private async loadSoundfontInstrument(
+  public async loadSoundfontInstrument(
     instrument: GuitarInstrumentType
   ): Promise<SmplrInstance | null> {
     const ctx = this.initCtx();
@@ -302,39 +456,47 @@ class GuitarAudioEngine {
       return this.smplrInstances.get(instrument) || null;
     }
 
-    if (this.isInitializingSoundfont) return null;
-    this.isInitializingSoundfont = true;
-
-    try {
-      const { Soundfont, Reverb } = await import("smplr");
-      const instance = Soundfont(ctx, {
-        instrument,
-        kit: "MusyngKite",
-        destination: this.guitarGain || this.masterGain || ctx.destination,
-        volume: 130,
-      }) as unknown as SmplrInstance;
-
-      this.smplrInstances.set(instrument, instance);
-
-      // Add studio reverb to soundfont output
-      try {
-        instance.output?.addEffect?.("reverb", Reverb(ctx), 0.22);
-      } catch {
-        // Output effect optional
-      }
-
-      // Wait for soundfont samples to finish decoding in the background
-      await instance.ready;
-      this.loadedInstruments.add(instrument);
-      this.notifyListeners(instrument, true);
-      this.isInitializingSoundfont = false;
-      return instance;
-    } catch {
-      this.isInitializingSoundfont = false;
-      // If offline or network error, fallback to physical modeling
-      this.notifyListeners(instrument, false);
-      return null;
+    const inFlight = this.pendingSoundfontLoads.get(instrument);
+    if (inFlight) {
+      return inFlight;
     }
+
+    const loadPromise = (async (): Promise<SmplrInstance | null> => {
+      try {
+        const smplrMod = this.hooks?.loadSmplrModule
+          ? await this.hooks.loadSmplrModule()
+          : await import("smplr");
+        const { Soundfont } = smplrMod;
+        const instance = Soundfont(ctx, {
+          instrument,
+          kit: SMPLR_SOUNDFONT_CONFIG.kit,
+          destination:
+            this.guitarGain ||
+            this.compressor ||
+            this.masterGain ||
+            ctx.destination,
+          extraGain: SMPLR_SOUNDFONT_CONFIG.extraGain,
+          volume: SMPLR_SOUNDFONT_CONFIG.volume,
+        }) as unknown as SmplrInstance;
+
+        this.smplrInstances.set(instrument, instance);
+
+        // Wait for soundfont samples to finish decoding in the background
+        await instance.ready;
+        this.loadedInstruments.add(instrument);
+        this.notifyListeners(instrument, true);
+        return instance;
+      } catch {
+        // If offline or network error, fallback to physical modeling
+        this.notifyListeners(instrument, false);
+        return null;
+      } finally {
+        this.pendingSoundfontLoads.delete(instrument);
+      }
+    })();
+
+    this.pendingSoundfontLoads.set(instrument, loadPromise);
+    return loadPromise;
   }
 
   /**
@@ -375,12 +537,23 @@ class GuitarAudioEngine {
   };
 
   public setGuitarVolume = (volume: number) => {
-    this.guitarVolume = Math.max(0, Math.min(2.5, volume));
+    this.guitarVolume = clampGuitarVolume(volume);
     if (this.guitarGain && this.ctx) {
       try {
-        this.guitarGain.gain.setValueAtTime(this.guitarVolume, this.ctx.currentTime);
+        this.guitarGain.gain.setTargetAtTime(
+          this.guitarVolume,
+          this.ctx.currentTime,
+          0.015
+        );
       } catch {
-        // ignore
+        try {
+          this.guitarGain.gain.setValueAtTime(
+            this.guitarVolume,
+            this.ctx.currentTime
+          );
+        } catch {
+          // ignore
+        }
       }
     }
   };
@@ -390,8 +563,70 @@ class GuitarAudioEngine {
   };
 
   /**
-   * High-Fidelity Karplus-Strong Physical Modeling Plucked String Voice (Instant & Zero-Lag Offline Fallback)
-   * Simulates wooden guitar cavity resonance + string harmonics + transient pluck click
+   * Prune voices whose scheduled duration has already elapsed.
+   */
+  private pruneExpiredVoices(now: number) {
+    this.activeVoices = this.activeVoices.filter((v) => v.endsAt > now);
+  }
+
+  /**
+   * Register a newly triggered voice and enforce active polyphony cap (<= 16 voices).
+   * Oldest voices are softly released to avoid voice buildup and clicks.
+   */
+  private registerActiveVoice(voice: ActiveVoiceHandle, now: number) {
+    this.pruneExpiredVoices(now);
+    while (this.activeVoices.length >= MAX_ACTIVE_POLYPHONY) {
+      const oldest = this.activeVoices.shift();
+      if (oldest) {
+        oldest.release(0.02, now);
+      }
+    }
+    this.activeVoices.push(voice);
+  }
+
+  /**
+   * Soft-release any currently ringing chord voices (~35 ms fade-out) before strumming a new chord.
+   */
+  public fadeOutActiveChord(fadeSeconds = CHORD_SOFT_RELEASE_SEC) {
+    const now = this.ctx?.currentTime ?? 0;
+    this.pruneExpiredVoices(now);
+
+    const remaining: ActiveVoiceHandle[] = [];
+    for (const voice of this.activeVoices) {
+      if (voice.group === "chord") {
+        voice.release(fadeSeconds, now);
+      } else {
+        remaining.push(voice);
+      }
+    }
+    this.activeVoices = remaining;
+  }
+
+  /**
+   * Soft-release all active voices (used when stopping tab playback).
+   */
+  public fadeOutAllVoices(fadeSeconds = CHORD_SOFT_RELEASE_SEC) {
+    const now = this.ctx?.currentTime ?? 0;
+    for (const voice of this.activeVoices) {
+      voice.release(fadeSeconds, now);
+    }
+    this.activeVoices = [];
+  }
+
+  /**
+   * Current count of active managed voices (always <= MAX_ACTIVE_POLYPHONY).
+   */
+  public getActiveVoiceCount(): number {
+    if (this.ctx) {
+      this.pruneExpiredVoices(this.ctx.currentTime);
+    }
+    return this.activeVoices.length;
+  }
+
+  /**
+   * Calibrated Physical Modeling Plucked String Voice (Instant & Zero-Lag Offline Fallback)
+   * Clean headroom, controlled wooden body resonance (+1.5 dB, Q=1.2), smooth damping (Q=0.75),
+   * 2ms pluck transient fade-in, no duplicate subOsc, and soft-release voice management.
    */
   private triggerPhysicalPluckedVoice(
     ctx: AudioContext,
@@ -399,144 +634,195 @@ class GuitarAudioEngine {
     startTime: number,
     duration: number,
     technique: TabTechnique = "normal",
-    gainScale = 0.55
+    gainScale = 0.3,
+    voiceGroup: "chord" | "single" = "single"
   ) {
     const safeDuration = Math.max(0.18, Math.min(3.8, duration));
+    const safeStartTime = Math.max(ctx.currentTime, startTime);
 
-    // 1. Transient Pluck Noise Burst (emulates fingernail / plectrum release)
-    const bufferSize = Math.floor(ctx.sampleRate * 0.008); // 8ms transient burst
+    // 1. Transient Pluck Noise Burst with 2 ms micro fade-in (eliminates step-start click)
+    const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * 0.008)); // 8ms transient burst
     const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const noiseData = noiseBuffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      noiseData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+      noiseData[i] =
+        (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
     }
     const pluckNode = ctx.createBufferSource();
     pluckNode.buffer = noiseBuffer;
 
     const pluckFilter = ctx.createBiquadFilter();
     pluckFilter.type = "bandpass";
-    pluckFilter.frequency.setValueAtTime(Math.min(3600, freq * 3.5), startTime);
-    pluckFilter.Q.setValueAtTime(1.8, startTime);
+    pluckFilter.frequency.setValueAtTime(
+      Math.min(3600, freq * 3.5),
+      safeStartTime
+    );
+    pluckFilter.Q.setValueAtTime(1.5, safeStartTime);
 
     const pluckGain = ctx.createGain();
-    pluckGain.gain.setValueAtTime(gainScale * 0.85, startTime);
-    pluckGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.02);
+    const pluckPeak = Math.max(0.0002, gainScale * 0.5);
+    pluckGain.gain.setValueAtTime(0.0001, safeStartTime);
+    pluckGain.gain.linearRampToValueAtTime(
+      pluckPeak,
+      safeStartTime + PHYSICAL_SYNTH_CONFIG.pluckFadeInSec
+    );
+    pluckGain.gain.exponentialRampToValueAtTime(0.0001, safeStartTime + 0.022);
 
     pluckNode.connect(pluckFilter);
     pluckFilter.connect(pluckGain);
 
-    // 2. Triple Oscillators for String Body (Fundamental Sine + Body Triangle + Overtone Sawtooth)
+    // 2. Dual Oscillators for String Body (Body Triangle + Controlled Overtone Sawtooth; no duplicate subOsc)
     const bodyOsc = ctx.createOscillator();
     const harmonicOsc = ctx.createOscillator();
-    const subOsc = ctx.createOscillator();
     bodyOsc.type = "triangle";
     harmonicOsc.type = "sawtooth";
-    subOsc.type = "sine";
 
     // Articulation Pitch Shifts
-    [bodyOsc, harmonicOsc, subOsc].forEach((osc) => {
+    [bodyOsc, harmonicOsc].forEach((osc) => {
       if (technique === "slide") {
         const startFreq = freq * Math.pow(2, -2 / 12);
-        osc.frequency.setValueAtTime(startFreq, startTime);
+        osc.frequency.setValueAtTime(startFreq, safeStartTime);
         osc.frequency.exponentialRampToValueAtTime(
           freq,
-          startTime + Math.min(0.12, safeDuration * 0.4)
+          safeStartTime + Math.min(0.12, safeDuration * 0.4)
         );
       } else if (technique === "bend") {
         const bendTarget = freq * Math.pow(2, 2 / 12);
-        osc.frequency.setValueAtTime(freq, startTime);
+        osc.frequency.setValueAtTime(freq, safeStartTime);
         osc.frequency.exponentialRampToValueAtTime(
           bendTarget,
-          startTime + Math.min(0.24, safeDuration * 0.6)
+          safeStartTime + Math.min(0.24, safeDuration * 0.6)
         );
       } else if (technique === "hammer-on" || technique === "pull-off") {
         const offset = technique === "hammer-on" ? -2 : 2;
         const prevFreq = freq * Math.pow(2, offset / 12);
-        osc.frequency.setValueAtTime(prevFreq, startTime);
-        osc.frequency.setValueAtTime(freq, startTime + 0.04);
+        osc.frequency.setValueAtTime(prevFreq, safeStartTime);
+        osc.frequency.setValueAtTime(freq, safeStartTime + 0.04);
       } else {
-        osc.frequency.setValueAtTime(freq, startTime);
+        osc.frequency.setValueAtTime(freq, safeStartTime);
       }
     });
 
-    // 3. Guitar Body Resonance Filter (Wooden Top-plate & Helmholtz Cavity)
+    // 3. Guitar Body Resonance Filter (Controlled Wooden Top-plate: +1.5 dB, Q = 1.2)
     const woodResonance = ctx.createBiquadFilter();
     woodResonance.type = "peaking";
-    woodResonance.frequency.setValueAtTime(215, startTime); // Dreadnought guitar top-plate resonance
-    woodResonance.Q.setValueAtTime(2.4, startTime);
-    woodResonance.gain.setValueAtTime(5.0, startTime);
-
-    // 4. Lowpass String Damping Filter (Harmonics decay faster than fundamental)
-    const dampingFilter = ctx.createBiquadFilter();
-    dampingFilter.type = "lowpass";
-    dampingFilter.Q.setValueAtTime(2.0, startTime);
-    const initialCutoff = Math.min(5600, freq * 8);
-    const sustainCutoff = Math.max(360, freq * 1.5);
-    dampingFilter.frequency.setValueAtTime(initialCutoff, startTime);
-    dampingFilter.frequency.exponentialRampToValueAtTime(
-      sustainCutoff,
-      startTime + safeDuration
+    woodResonance.frequency.setValueAtTime(
+      PHYSICAL_SYNTH_CONFIG.woodResonanceFreqHz,
+      safeStartTime
+    );
+    woodResonance.Q.setValueAtTime(
+      PHYSICAL_SYNTH_CONFIG.woodResonanceQ,
+      safeStartTime
+    );
+    woodResonance.gain.setValueAtTime(
+      PHYSICAL_SYNTH_CONFIG.woodResonanceGainDb,
+      safeStartTime
     );
 
-    // 5. Amplitude Envelope
+    // 4. Lowpass String Damping Filter (Smooth Q = 0.75, eliminates resonant ringing)
+    const dampingFilter = ctx.createBiquadFilter();
+    dampingFilter.type = "lowpass";
+    dampingFilter.Q.setValueAtTime(
+      PHYSICAL_SYNTH_CONFIG.dampingQ,
+      safeStartTime
+    );
+    const initialCutoff = Math.min(5200, freq * 7.5);
+    const sustainCutoff = Math.max(360, freq * 1.5);
+    dampingFilter.frequency.setValueAtTime(initialCutoff, safeStartTime);
+    dampingFilter.frequency.exponentialRampToValueAtTime(
+      sustainCutoff,
+      safeStartTime + safeDuration
+    );
+
+    // 5. Amplitude Envelope & Soft-Release Stage
     const voiceGain = ctx.createGain();
     const harmonicGain = ctx.createGain();
-    const subGain = ctx.createGain();
+    const releaseGain = ctx.createGain();
     const attackTime =
       technique === "hammer-on" || technique === "pull-off" ? 0.015 : 0.006;
+    const peakGain = Math.max(0.0002, gainScale);
+    const sustainGain = Math.max(0.00015, gainScale * 0.65);
 
-    voiceGain.gain.setValueAtTime(0.0001, startTime);
-    voiceGain.gain.linearRampToValueAtTime(gainScale * 1.35, startTime + attackTime);
+    voiceGain.gain.setValueAtTime(0.0001, safeStartTime);
+    voiceGain.gain.linearRampToValueAtTime(peakGain, safeStartTime + attackTime);
     voiceGain.gain.exponentialRampToValueAtTime(
-      gainScale * 0.85,
-      startTime + Math.min(0.25, safeDuration * 0.4)
+      sustainGain,
+      safeStartTime + Math.min(0.25, safeDuration * 0.4)
     );
     voiceGain.gain.exponentialRampToValueAtTime(
       0.0001,
-      startTime + safeDuration
+      safeStartTime + safeDuration
     );
 
-    harmonicGain.gain.setValueAtTime(0.5, startTime);
+    harmonicGain.gain.setValueAtTime(
+      PHYSICAL_SYNTH_CONFIG.harmonicGain,
+      safeStartTime
+    );
     harmonicGain.gain.exponentialRampToValueAtTime(
-      0.1,
-      startTime + Math.min(0.2, safeDuration * 0.45)
+      0.04,
+      safeStartTime + Math.min(0.2, safeDuration * 0.45)
     );
 
-    subGain.gain.setValueAtTime(0.65, startTime);
-    subGain.gain.exponentialRampToValueAtTime(
-      0.15,
-      startTime + Math.min(0.3, safeDuration * 0.5)
-    );
+    releaseGain.gain.setValueAtTime(1.0, safeStartTime);
 
-    // Routing
+    // Routing: all voices enter guitarGain (reverb bus taps post-guitarGain, pre-limiter)
     bodyOsc.connect(woodResonance);
     harmonicOsc.connect(harmonicGain);
     harmonicGain.connect(woodResonance);
-    subOsc.connect(subGain);
-    subGain.connect(woodResonance);
 
     woodResonance.connect(dampingFilter);
     dampingFilter.connect(voiceGain);
 
-    const dest = this.guitarGain || this.masterGain || ctx.destination;
-    voiceGain.connect(dest);
-    pluckGain.connect(dest);
+    voiceGain.connect(releaseGain);
+    pluckGain.connect(releaseGain);
 
-    // Optional send to acoustic reverb
-    if (this.reverbNode) {
-      voiceGain.connect(this.reverbNode);
-    }
+    const dest =
+      this.guitarGain || this.compressor || this.masterGain || ctx.destination;
+    releaseGain.connect(dest);
 
     // Trigger Nodes
-    pluckNode.start(startTime);
-    bodyOsc.start(startTime);
-    harmonicOsc.start(startTime);
-    subOsc.start(startTime);
+    const stopAt = safeStartTime + safeDuration + 0.05;
+    pluckNode.start(safeStartTime);
+    bodyOsc.start(safeStartTime);
+    harmonicOsc.start(safeStartTime);
 
-    bodyOsc.stop(startTime + safeDuration + 0.05);
-    harmonicOsc.stop(startTime + safeDuration + 0.05);
-    subOsc.stop(startTime + safeDuration + 0.05);
-    pluckNode.stop(startTime + 0.03);
+    bodyOsc.stop(stopAt);
+    harmonicOsc.stop(stopAt);
+    pluckNode.stop(safeStartTime + 0.03);
+
+    // Register managed voice for soft-release & polyphony cap
+    let released = false;
+    const voiceId = this.nextVoiceId++;
+    this.registerActiveVoice(
+      {
+        id: voiceId,
+        group: voiceGroup,
+        startedAt: safeStartTime,
+        endsAt: stopAt,
+        release: (fadeSeconds: number, now: number) => {
+          if (released) return;
+          released = true;
+          try {
+            if (safeStartTime > now) {
+              releaseGain.gain.cancelScheduledValues(now);
+              releaseGain.gain.setValueAtTime(0.0001, now);
+              bodyOsc.stop(safeStartTime + 0.005);
+              harmonicOsc.stop(safeStartTime + 0.005);
+            } else {
+              const releaseEnd = now + Math.max(0.01, fadeSeconds);
+              releaseGain.gain.cancelScheduledValues(now);
+              releaseGain.gain.setValueAtTime(1.0, now);
+              releaseGain.gain.linearRampToValueAtTime(0.0001, releaseEnd);
+              bodyOsc.stop(releaseEnd + 0.01);
+              harmonicOsc.stop(releaseEnd + 0.01);
+            }
+          } catch {
+            // Oscillator may have already ended
+          }
+        },
+      },
+      ctx.currentTime
+    );
   }
 
   /**
@@ -546,23 +832,52 @@ class GuitarAudioEngine {
     noteTarget: string | number,
     startTime: number,
     duration = 1.8,
-    velocity = 95,
-    technique: TabTechnique = "normal"
+    velocity = 92,
+    technique: TabTechnique = "normal",
+    options: TriggerNoteOptions = {}
   ) {
     const ctx = this.initCtx();
     if (!ctx) return;
 
+    const polyphonyCount = Math.max(1, options.polyphonyCount ?? 1);
+    const voiceGroup = options.voiceGroup ?? "single";
+    const naturalVelocity = clampMidiVelocity(velocity);
+    const safeStartTime = Math.max(ctx.currentTime, startTime);
+
     const smplr = this.smplrInstances.get(this.activeInstrument);
 
-    // If Soundfont is loaded and ready, play real studio guitar samples
+    // If Soundfont is loaded and ready, play real studio guitar samples with natural velocity (no 1.3x overdrive)
     if (smplr && this.loadedInstruments.has(this.activeInstrument)) {
       try {
-        smplr.start({
+        const voiceId = this.nextVoiceId++;
+        const stopId = `arpegia-voice-${voiceId}`;
+        const stopFn = smplr.start({
           note: noteTarget,
-          time: startTime,
+          time: safeStartTime,
           duration,
-          velocity: Math.min(127, Math.round(velocity * 1.3)),
+          velocity: naturalVelocity,
+          ampRelease: voiceGroup === "chord" ? CHORD_SOFT_RELEASE_SEC : 0.06,
+          stopId,
         });
+        let released = false;
+        this.registerActiveVoice(
+          {
+            id: voiceId,
+            group: voiceGroup,
+            startedAt: safeStartTime,
+            endsAt: safeStartTime + Math.max(0.18, duration) + 0.05,
+            release: (_fadeSeconds: number, now: number) => {
+              if (released) return;
+              released = true;
+              try {
+                stopFn?.(now);
+              } catch {
+                // ignore
+              }
+            },
+          },
+          ctx.currentTime
+        );
         return;
       } catch {
         // Fallback to physical voice
@@ -577,23 +892,30 @@ class GuitarAudioEngine {
       freq = NOTE_FREQS[noteTarget];
     }
 
-    const gainScale = Math.min(1.5, (velocity / 127) * 1.45);
+    const baseGain =
+      (naturalVelocity / 127) * PHYSICAL_SYNTH_CONFIG.baseVelocityScale;
+    const gainScale = computePolyphonicGainScale(baseGain, polyphonyCount);
     this.triggerPhysicalPluckedVoice(
       ctx,
       freq,
-      startTime,
+      safeStartTime,
       duration,
       technique,
-      gainScale
+      gainScale,
+      voiceGroup
     );
   }
 
   /**
-   * Play a chord by name with natural acoustic downstrum delay (25-35ms between strings)
+   * Play a chord by name with natural acoustic downstrum delay (25-35ms between strings),
+   * soft-release of any previously ringing chord (~35ms), natural velocities (72-100),
+   * and sqrt(N) polyphonic gain scaling.
    */
   public playChord(chordName: string, duration = 2.0) {
     const ctx = this.initCtx();
     if (!ctx) return;
+
+    this.fadeOutActiveChord(CHORD_SOFT_RELEASE_SEC);
 
     const baseName = chordName.trim().split(" ")[0];
     const notes =
@@ -602,20 +924,17 @@ class GuitarAudioEngine {
 
     const now = ctx.currentTime;
     notes.forEach((noteName, idx) => {
-      // Humanized micro-delay for realistic guitar strumming
+      // Humanized micro-delay for realistic guitar strumming (never scheduled in the past)
       const humanJitter = (Math.random() - 0.5) * 0.003;
-      const strumDelay = idx * 0.034 + humanJitter;
+      const strumDelay = idx === 0 ? 0 : Math.max(0, idx * 0.032 + humanJitter);
 
-      // Dynamics: punchy bass root note, balanced inner strings, clear treble
-      const velocity = idx === 0 ? 120 : idx === notes.length - 1 ? 110 : 102;
+      // Natural strum dynamics (72-100): warm bass root, balanced inner strings, clear treble
+      const velocity = idx === 0 ? 96 : idx === notes.length - 1 ? 86 : 78;
 
-      this.triggerNote(
-        noteName,
-        now + strumDelay,
-        duration,
-        velocity,
-        "normal"
-      );
+      this.triggerNote(noteName, now + strumDelay, duration, velocity, "normal", {
+        polyphonyCount: notes.length,
+        voiceGroup: "chord",
+      });
     });
   }
 
@@ -631,12 +950,19 @@ class GuitarAudioEngine {
     const ctx = this.initCtx();
     if (!ctx) return;
 
+    this.fadeOutActiveChord(CHORD_SOFT_RELEASE_SEC);
+
+    const soundedStrings = diagram.frets
+      .map((fret, arrayIdx) => ({ fret, arrayIdx }))
+      .filter(({ fret }) => fret >= 0);
+
+    if (soundedStrings.length === 0) return;
+
     const now = ctx.currentTime;
-    let strumIdx = 0;
+    const totalStrings = soundedStrings.length;
 
     // diagram.frets: [Low E (string 6), A (5), D (4), G (3), B (2), High E (1)]
-    diagram.frets.forEach((fret, arrayIdx) => {
-      if (fret < 0) return; // muted string (-1)
+    soundedStrings.forEach(({ fret, arrayIdx }, strumIdx) => {
       const stringNum = 6 - arrayIdx;
       const { midi, note_name } = computeMidiAndNoteName(
         stringNum,
@@ -646,16 +972,22 @@ class GuitarAudioEngine {
       );
 
       const humanJitter = (Math.random() - 0.5) * 0.003;
-      const strumDelay = strumIdx * 0.034 + humanJitter;
-      const velocity = strumIdx === 0 ? 122 : 106;
-      strumIdx++;
+      const strumDelay =
+        strumIdx === 0 ? 0 : Math.max(0, strumIdx * 0.032 + humanJitter);
+      // Natural chord strum dynamics within 72-100
+      const velocity =
+        strumIdx === 0 ? 96 : strumIdx === totalStrings - 1 ? 86 : 78;
 
       this.triggerNote(
         note_name || midi,
         now + strumDelay,
         duration,
         velocity,
-        "normal"
+        "normal",
+        {
+          polyphonyCount: totalStrings,
+          voiceGroup: "chord",
+        }
       );
     });
   }
@@ -688,21 +1020,26 @@ class GuitarAudioEngine {
         ? Math.max(0.65, Math.min(2.8, (note.duration ?? 0.85) * 1.25))
         : Math.max(0.4, Math.min(2.4, note.duration ?? 0.7));
 
+    // Natural single-pluck dynamics within 85-110
     const velocity =
       voice === "bass"
-        ? 122
+        ? 105
         : voice === "melody"
-        ? 116
+        ? 102
         : voice === "percussive"
-        ? 86
-        : 106;
+        ? 85
+        : 92;
 
     this.triggerNote(
       note_name || midi,
       ctx.currentTime,
       baseDur,
       velocity,
-      note.technique ?? "normal"
+      note.technique ?? "normal",
+      {
+        polyphonyCount: 1,
+        voiceGroup: "single",
+      }
     );
   }
 
@@ -808,7 +1145,8 @@ class GuitarAudioEngine {
       cancelAnimationFrame(this.tabPlaybackRaf);
       this.tabPlaybackRaf = null;
     }
-    // Stop any ringing soundfont voices
+    // Soft-release managed active voices and stop any ringing soundfont voices
+    this.fadeOutAllVoices(CHORD_SOFT_RELEASE_SEC);
     const smplr = this.smplrInstances.get(this.activeInstrument);
     smplr?.stop?.();
   }
