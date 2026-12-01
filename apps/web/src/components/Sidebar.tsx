@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   FileAudio,
@@ -167,7 +168,16 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
             }`}
           >
             <div className="relative flex items-center justify-center w-8 h-8 rounded-lg bg-elevated border border-border-strong flex-shrink-0 transition-transform duration-150 group-hover:scale-105 group-active:scale-95">
-              <Music2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <Image
+                src="/brand/arpegia-mark.png"
+                alt={collapsed ? "" : "Arpegia logo"}
+                width={300}
+                height={124}
+                unoptimized
+                priority
+                aria-hidden={collapsed ? true : undefined}
+                className="w-[26px] h-auto object-contain dark:invert select-none pointer-events-none"
+              />
               <span
                 className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-surface"
                 aria-hidden="true"

@@ -1,8 +1,10 @@
-const CACHE_NAME = "arpegia-pwa-v1";
+const CACHE_NAME = "arpegia-pwa-v2";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",
-  "/icons/icon.svg",
+  "/brand/arpegia-mark.png",
+  "/brand/arpegia-logo.png",
+  "/icons/icon.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/apple-touch-icon.png",
@@ -36,6 +38,7 @@ self.addEventListener("activate", (event) => {
 function isCacheableStaticPath(pathname) {
   return (
     pathname.startsWith("/_next/static/") ||
+    pathname.startsWith("/brand/") ||
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/alphatab/") ||
     pathname === "/manifest.webmanifest"

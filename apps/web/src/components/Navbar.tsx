@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import {
   Music2,
   Cpu,
@@ -88,30 +89,15 @@ export function Navbar({
                 className="relative flex items-center justify-center w-8 h-8 rounded-lg bg-elevated border border-border-strong flex-shrink-0"
                 aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  className="w-4 h-4"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M5 19L12 5L19 19"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="text-ink-primary"
-                  />
-                  <line
-                    x1="8.2"
-                    y1="14.2"
-                    x2="15.8"
-                    y2="14.2"
-                    stroke="#10B981"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
+                <Image
+                  src="/brand/arpegia-mark.png"
+                  alt=""
+                  width={300}
+                  height={124}
+                  unoptimized
+                  priority
+                  className="w-[26px] h-auto object-contain dark:invert select-none pointer-events-none"
+                />
                 <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-surface" />
               </div>
 

@@ -15,6 +15,12 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["music", "utilities", "productivity"],
     icons: [
       {
+        src: "/icons/icon.png",
+        sizes: "64x64",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
         src: "/icons/icon-192.png",
         sizes: "192x192",
         type: "image/png",
@@ -31,12 +37,6 @@ export default function manifest(): MetadataRoute.Manifest {
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
-      },
-      {
-        src: "/icons/icon.svg",
-        sizes: "any",
-        type: "image/svg+xml",
-        purpose: "any",
       },
     ],
   };
