@@ -14,7 +14,6 @@ import {
   Sparkles,
   Play,
   Pause,
-  FileText,
   AlertCircle,
   X,
   Volume2,
@@ -24,6 +23,8 @@ import {
   ExternalLink,
   CheckCircle2,
   BookOpenText,
+  Grid,
+  LayoutGrid,
 } from "lucide-react";
 import {
   extractUniqueChords,
@@ -211,7 +212,10 @@ function getChordStatusBadgeText(song: ChordLyricsSongItem): string {
 
 export function LyricsChordsStudio() {
   const [searchQuery, setSearchQuery] = useState("");
+  const [verifiedSongs, setVerifiedSongs] = useState<ChordLyricsSongItem[]>([]);
+  const [isLoadingInitial, setIsLoadingInitial] = useState(true);
   const [searchResults, setSearchResults] = useState<ChordLyricsSongItem[]>([]);
+  const [activeSearchQuery, setActiveSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
@@ -366,11 +370,6 @@ export function LyricsChordsStudio() {
     guitarSynth.playChordDiagram(diagram, DEFAULT_GUITAR_TUNING, 0, 1.5);
   }, []);
 
-  const dynamicChordDiagrams = useMemo(() => {
-    if (!inspectedChord) return [];
-    return [resolveDynamicChordDiagram(inspectedChord)];
-  }, [inspectedChord]);
-
   const handleSelectSong = useCallback((song: ChordLyricsSongItem) => {
     setSelectedSong(song);
     setSemitones(0);
@@ -384,12 +383,32 @@ export function LyricsChordsStudio() {
     setYoutubeInputError(null);
   }, []);
 
+  const handleSelectQuickPick = useCallback(
+    (song: ChordLyricsSongItem) => {
+      setSearchResults([]);
+      setActiveSearchQuery("");
+      setSearchError(null);
+      handleSelectSong(song);
+    },
+    [handleSelectSong]
+  );
+
+  const handleReturnToQuickPicks = useCallback(() => {
+    setSelectedSong(null);
+    setSearchResults([]);
+    setActiveSearchQuery("");
+    setSearchError(null);
+    setIsEditingContent(false);
+    setIsAutoScrolling(false);
+    setInspectedChord(null);
+  }, []);
+
   const handleSearch = useCallback(
     async (
       queryOverride?: string,
       targetSuggestion?: ChordLyricsSuggestion
     ) => {
-      const q = queryOverride !== undefined ? queryOverride : searchQuery;
+      const q = (queryOverride !== undefined ? queryOverride : searchQuery).trim();
 
       // Cancel any pending typeahead suggest request and close dropdown
       suggestAbortRef.current?.abort();
@@ -398,6 +417,16 @@ export function LyricsChordsStudio() {
       setIsSuggestOpen(false);
       setIsSuggesting(false);
       setActiveSuggestionIndex(-1);
+
+      if (!q && !targetSuggestion) {
+        searchAbortRef.current?.abort();
+        setSearchResults([]);
+        setActiveSearchQuery("");
+        setSearchError(null);
+        setSelectedSong(null);
+        setIsAutoScrolling(false);
+        return;
+      }
 
       searchAbortRef.current?.abort();
       const controller = new AbortController();
@@ -416,13 +445,14 @@ export function LyricsChordsStudio() {
         }
         const items = data.results || [];
         setSearchResults(items);
+        setActiveSearchQuery(q);
         if (targetSuggestion) {
           const matched = findMatchingSong(items, targetSuggestion);
           if (matched) {
             handleSelectSong(matched);
           }
-        } else if (items.length > 0 && !q) {
-          setSelectedSong((prev) => prev ?? items[0]);
+        } else if (items.length > 0) {
+          handleSelectSong(items[0]);
         }
       } catch (err) {
         if (
@@ -634,7 +664,7 @@ export function LyricsChordsStudio() {
     };
   }, []);
 
-  // Load initial curated songs on mount
+  // Load initial curated verified songs on mount (for quick-pick initial state)
   useEffect(() => {
     const controller = new AbortController();
     api
@@ -642,19 +672,21 @@ export function LyricsChordsStudio() {
       .then((data) => {
         if (controller.signal.aborted) return;
         const items = data.results || [];
-        setSearchResults(items);
-        if (items.length > 0) {
-          setSelectedSong((prev) => prev ?? items[0]);
-        }
+        setVerifiedSongs(items);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
         if (err instanceof Error && err.name === "AbortError") return;
         setSearchError(
           err instanceof Error
-            ? `Gagal mencari lagu: ${err.message}.`
+            ? `Gagal memuat lagu terverifikasi: ${err.message}.`
             : "Gagal menghubungi server pencarian lirik."
         );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingInitial(false);
+        }
       });
     return () => {
       controller.abort();
@@ -909,6 +941,15 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
     return extractUniqueChords(songContent, semitones, preferFlat);
   }, [selectedSong, songContent, semitones, preferFlat]);
 
+  const songChordDiagrams = useMemo(() => {
+    return uniqueChords.map((chord) => resolveDynamicChordDiagram(chord));
+  }, [uniqueChords]);
+
+  const activeDiagramChord = useMemo(() => {
+    if (inspectedChord) return inspectedChord;
+    return uniqueChords[0] ?? null;
+  }, [inspectedChord, uniqueChords]);
+
   const currentKey = useMemo(() => {
     if (!selectedSong?.key) return "--";
     return transposeChord(selectedSong.key, semitones, preferFlat);
@@ -945,14 +986,26 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleCreateCustomSong}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-strong bg-surface hover:bg-elevated text-xs font-mono font-semibold text-ink-primary transition-colors active:scale-[0.98] cursor-pointer self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-        >
-          <Edit3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          <span>Paste / Tulis Chord Sendiri</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          {selectedSong && (
+            <button
+              type="button"
+              onClick={handleReturnToQuickPicks}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border-subtle bg-inset hover:bg-elevated hover:border-border-strong text-xs font-mono font-medium text-ink-secondary hover:text-ink-primary transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Pilihan Cepat</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCreateCustomSong}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-strong bg-surface hover:bg-elevated text-xs font-mono font-semibold text-ink-primary transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+          >
+            <Edit3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>Paste / Tulis Chord Sendiri</span>
+          </button>
+        </div>
       </div>
 
       {/* Search Bar with Accessible Typeahead Combobox */}
@@ -1196,779 +1249,896 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
         </div>
       )}
 
-      {/* Main Split Grid: Results List (Left) + Studio Reader/Player/Transposer (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Search Results */}
-        <aside className="lg:col-span-4 studio-card rounded-xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-mono font-medium uppercase tracking-wider text-ink-muted tabular-nums">
-              Hasil Lagu ({searchResults.length})
-            </span>
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  suppressedSuggestQueryRef.current = null;
-                  setSearchQuery("");
-                  clearSuggestState();
-                  handleSearch("");
-                }}
-                className="text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded"
-              >
-                Reset
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1">
-            {searchResults.map((song) => {
+      {/* Compact Horizontal Version Selector Pill Bar (only when full search yields > 1 version) */}
+      {activeSearchQuery && searchResults.length > 1 && (
+        <div
+          aria-label="Pemilih versi hasil pencarian"
+          className="flex flex-wrap items-start gap-2 rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5"
+        >
+          <span className="text-xs font-mono font-medium text-ink-muted shrink-0 tabular-nums pt-1">
+            {searchResults.length} versi:
+          </span>
+          <div className="flex flex-1 items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar py-0.5 min-w-0">
+            {searchResults.map((song, idx) => {
               const isSelected = selectedSong?.id === song.id;
               return (
                 <button
                   key={song.id}
                   type="button"
                   onClick={() => handleSelectSong(song)}
-                  className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                  aria-pressed={isSelected}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono transition-colors active:scale-[0.98] cursor-pointer shrink-0 max-w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
                     isSelected
-                      ? "bg-elevated border-emerald-600/40 dark:border-emerald-500/45"
-                      : "bg-inset border-border-subtle hover:border-border-strong hover:bg-elevated"
+                      ? "bg-emerald-500/15 border-emerald-600/40 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200 font-semibold"
+                      : "bg-inset border-border-subtle text-ink-secondary hover:text-ink-primary hover:border-border-strong hover:bg-elevated"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold truncate text-ink-primary">
-                        {song.title}
-                      </p>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {song.artist}
-                      </p>
-                    </div>
-                    {song.has_japanese && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/12 border border-amber-600/25 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 shrink-0">
-                        JP
-                      </span>
-                    )}
-                  </div>
+                  <span className="tabular-nums opacity-70">{idx + 1}.</span>
+                  <span className="truncate max-w-[200px]">
+                    {song.title} — {song.artist}
+                  </span>
+                  {song.has_japanese && (
+                    <span className="px-1 py-0.2 rounded text-[9px] font-mono bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-600/20">
+                      JP
+                    </span>
+                  )}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      song.has_chords ? "bg-emerald-500" : "bg-sky-500"
+                    }`}
+                    title={song.has_chords ? "Chord tersedia" : "Lirik saja"}
+                    aria-hidden="true"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      {/* Empty Search Result Inline Notice */}
+      {activeSearchQuery &&
+        !isSearching &&
+        !searchError &&
+        searchResults.length === 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-secondary"
+          >
+            <span>
+              Tidak ada hasil ditemukan untuk{" "}
+              <strong className="text-ink-primary">
+                &ldquo;{activeSearchQuery}&rdquo;
+              </strong>
+              . Coba kata kunci lain atau klik &ldquo;Paste / Tulis Chord Sendiri&rdquo;.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                suppressedSuggestQueryRef.current = null;
+                setSearchQuery("");
+                setActiveSearchQuery("");
+                setSearchResults([]);
+                clearSuggestState();
+                searchInputRef.current?.focus();
+              }}
+              className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded"
+            >
+              Reset
+            </button>
+          </div>
+        )}
+
+      {/* Main Content Area: Active Song 2-Column Studio OR Centered Verified Quick-Pick Grid */}
+      {selectedSong ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Main Column (~67%): Song Header, Compact Controls & Interactive Sheet */}
+          <div className="lg:col-span-8 space-y-4 min-w-0">
+            {/* Song Header + Compact Toolbar */}
+            <div className="studio-card rounded-xl p-4 space-y-3">
+              {/* Row 1: Song Title, Status Badge, Key/BPM Badges & Sheet Actions */}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg sm:text-xl font-bold tracking-tight text-ink-primary truncate">
+                      {selectedSong.title}
+                    </h3>
                     <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border ${
-                        song.has_chords
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-medium border ${
+                        selectedSong.has_chords
                           ? "bg-emerald-500/12 border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
                           : "bg-sky-500/12 border-sky-600/25 dark:border-sky-500/30 text-sky-700 dark:text-sky-300"
                       }`}
                     >
-                      {song.has_chords ? (
-                        <CheckCircle2 className="w-2.5 h-2.5" aria-hidden="true" />
+                      {selectedSong.has_chords ? (
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                       ) : (
-                        <BookOpenText className="w-2.5 h-2.5" aria-hidden="true" />
+                        <BookOpenText className="w-3 h-3" aria-hidden="true" />
                       )}
-                      <span>{getChordStatusBadgeText(song)}</span>
+                      <span>{getChordStatusBadgeText(selectedSong)}</span>
                     </span>
-                  </div>
-                </button>
-              );
-            })}
-
-            {searchResults.length === 0 && !isSearching && (
-              <div className="py-8 text-center text-xs font-mono text-ink-muted">
-                Tidak ada hasil ditemukan. Coba kata kunci lain atau klik &ldquo;Paste / Tulis Chord Sendiri&rdquo;.
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* Right: Chord Sheet, YouTube Player, Romaji, Transposer & Translator */}
-        <div className="lg:col-span-8 space-y-4 min-w-0">
-          {selectedSong ? (
-            <>
-              {/* Control Bar */}
-              <div className="studio-card rounded-xl p-4 space-y-3.5">
-                {/* Song Title, Source Status Badge & Sheet Actions */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-bold tracking-tight text-ink-primary truncate">
-                        {selectedSong.title}
-                      </h3>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-medium border ${
-                          selectedSong.has_chords
-                            ? "bg-emerald-500/12 border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                            : "bg-sky-500/12 border-sky-600/25 dark:border-sky-500/30 text-sky-700 dark:text-sky-300"
-                        }`}
-                      >
-                        {selectedSong.has_chords ? (
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                        ) : (
-                          <BookOpenText className="w-3 h-3" aria-hidden="true" />
-                        )}
-                        <span>{getChordStatusBadgeText(selectedSong)}</span>
+                    {selectedSong.has_chords && selectedSong.key && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-inset border border-border-subtle text-ink-primary tabular-nums">
+                        Key {currentKey}
                       </span>
-                    </div>
-                    <p className="text-xs font-mono text-ink-secondary">
-                      {selectedSong.artist}
-                      {selectedSong.album ? ` · ${selectedSong.album}` : ""}
-                      {selectedSong.bpm ? ` · ${selectedSong.bpm} BPM` : ""}
-                    </p>
+                    )}
+                    {selectedSong.bpm > 0 && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-inset border border-border-subtle text-ink-secondary tabular-nums">
+                        {selectedSong.bpm} BPM
+                      </span>
+                    )}
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setIsAutoScrolling((p) => !p)}
-                      aria-pressed={isAutoScrolling}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-mono font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-                        isAutoScrolling
-                          ? "bg-emerald-500/15 border-emerald-600/35 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                          : "bg-inset border-border-subtle text-ink-secondary hover:text-ink-primary hover:border-border-strong"
-                      }`}
-                    >
-                      {isAutoScrolling ? (
-                        <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      <span>Auto-Scroll</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isEditingContent) {
-                          setDraftContent(songContent);
-                          setIsEditingContent(true);
-                        } else {
-                          handleSaveEditedContent();
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border-subtle bg-inset hover:bg-elevated hover:border-border-strong text-xs font-mono font-medium text-ink-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                    >
-                      {isEditingContent ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                          <span>Simpan</span>
-                        </>
-                      ) : (
-                        <>
-                          <Edit3 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                          <span>Edit / Tambah Chord</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+                  <p className="text-xs font-mono text-ink-secondary truncate">
+                    {selectedSong.artist}
+                    {selectedSong.album ? ` · ${selectedSong.album}` : ""}
+                  </p>
                 </div>
 
-                {/* Transpose Controls Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-mono uppercase text-ink-muted">
-                      Transpose Nada:
-                    </span>
-                    <div className="inline-flex items-center rounded-lg border border-border-subtle bg-inset p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setSemitones((s) => Math.max(-12, s - 1))}
-                        className="px-2.5 py-1 rounded-md hover:bg-elevated text-ink-primary text-xs font-mono font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                        title="Turunkan 1/2 nada (-1 semitone)"
-                        aria-label="Turunkan 1 semitone"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                        <span>-1</span>
-                      </button>
-
-                      <span className="px-3 text-xs font-mono font-bold text-ink-primary min-w-[84px] text-center tabular-nums">
-                        {semitones === 0
-                          ? "Asli (0)"
-                          : `${semitones > 0 ? "+" : ""}${semitones} Nada`}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() => setSemitones((s) => Math.min(12, s + 1))}
-                        className="px-2.5 py-1 rounded-md hover:bg-elevated text-ink-primary text-xs font-mono font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                        title="Naikkan 1/2 nada (+1 semitone)"
-                        aria-label="Naikkan 1 semitone"
-                      >
-                        <span>+1</span>
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    {semitones !== 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSemitones(0)}
-                        className="p-1.5 rounded-lg border border-border-subtle bg-inset hover:bg-elevated text-ink-secondary hover:text-ink-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                        title="Reset ke nada asli"
-                        aria-label="Reset transpose ke nada asli"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsAutoScrolling((p) => !p)}
+                    aria-pressed={isAutoScrolling}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-mono font-medium transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                      isAutoScrolling
+                        ? "bg-emerald-500/15 border-emerald-600/35 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                        : "bg-inset border-border-subtle text-ink-secondary hover:text-ink-primary hover:border-border-strong"
+                    }`}
+                  >
+                    {isAutoScrolling ? (
+                      <>
+                        <span className="relative flex h-2 w-2" aria-hidden="true">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                        </span>
+                        <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                      </>
+                    ) : (
+                      <Play className="w-3.5 h-3.5" aria-hidden="true" />
                     )}
+                    <span>Auto-Scroll</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isEditingContent) {
+                        setDraftContent(songContent);
+                        setIsEditingContent(true);
+                      } else {
+                        handleSaveEditedContent();
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border-subtle bg-inset hover:bg-elevated hover:border-border-strong text-xs font-mono font-medium text-ink-primary transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                  >
+                    {isEditingContent ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Simpan</span>
+                      </>
+                    ) : (
+                      <>
+                        <Edit3 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                        <span>Edit / Tambah Chord</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 2: Compact Transpose & Font Size Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-border-subtle">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono uppercase text-ink-muted">
+                    Transpose:
+                  </span>
+                  <div className="inline-flex items-center rounded-lg border border-border-subtle bg-inset p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSemitones((s) => Math.max(-12, s - 1))}
+                      className="px-2.5 py-1 rounded-md hover:bg-elevated text-ink-primary text-xs font-mono font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                      title="Turunkan 1/2 nada (-1 semitone)"
+                      aria-label="Turunkan 1 semitone"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <span>-1</span>
+                    </button>
+
+                    <span className="px-2.5 text-xs font-mono font-bold text-ink-primary min-w-[78px] text-center tabular-nums">
+                      {semitones === 0
+                        ? "Asli (0)"
+                        : `${semitones > 0 ? "+" : ""}${semitones} Nada`}
+                    </span>
 
                     <button
                       type="button"
-                      onClick={() => setPreferFlat((p) => !p)}
-                      className="px-2.5 py-1 rounded-lg border border-border-subtle bg-inset hover:bg-elevated text-xs font-mono text-ink-secondary hover:text-ink-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                      title="Ganti tampilan Sharp (#) atau Flat (b)"
+                      onClick={() => setSemitones((s) => Math.min(12, s + 1))}
+                      className="px-2.5 py-1 rounded-md hover:bg-elevated text-ink-primary text-xs font-mono font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                      title="Naikkan 1/2 nada (+1 semitone)"
+                      aria-label="Naikkan 1 semitone"
                     >
-                      {preferFlat ? "♭ Flat" : "♯ Sharp"}
+                      <span>+1</span>
+                      <ArrowUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     </button>
+                  </div>
 
-                    {selectedSong.has_chords && (
-                      <span className="text-xs font-mono text-ink-secondary ml-1">
-                        Key:{" "}
-                        <strong className="text-ink-primary tabular-nums">
-                          {currentKey}
-                        </strong>
+                  {semitones !== 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSemitones(0)}
+                      className="p-1.5 rounded-lg border border-border-subtle bg-inset hover:bg-elevated text-ink-secondary hover:text-ink-primary cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                      title="Reset ke nada asli"
+                      aria-label="Reset transpose ke nada asli"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setPreferFlat((p) => !p)}
+                    aria-pressed={preferFlat}
+                    className="px-2.5 py-1 rounded-lg border border-border-subtle bg-inset hover:bg-elevated text-xs font-mono text-ink-secondary hover:text-ink-primary cursor-pointer active:scale-[0.98] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                    title="Ganti tampilan Sharp (#) atau Flat (b)"
+                  >
+                    {preferFlat ? "♭ Flat" : "♯ Sharp"}
+                  </button>
+                </div>
+
+                {/* Font Size */}
+                <div
+                  role="group"
+                  aria-label="Ukuran teks lirik"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono"
+                >
+                  {(["sm", "base", "lg"] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setFontSize(sz)}
+                      aria-pressed={fontSize === sz}
+                      className={`px-2 py-0.5 rounded cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                        fontSize === sz
+                          ? "bg-surface text-ink-primary border border-border-strong font-bold"
+                          : "text-ink-muted hover:text-ink-primary border border-transparent"
+                      }`}
+                    >
+                      {sz === "sm" ? "A-" : sz === "base" ? "A" : "A+"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Row 3: Japanese Romaji Segmented Control (Auto-detected) */}
+              {hasJapanese && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-border-subtle">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-mono uppercase text-ink-muted flex items-center gap-1.5">
+                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      <span>Lirik Jepang (Romaji):</span>
+                    </span>
+                    {isTransliteratingRomaji && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary">
+                        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                        <span>Mengonversi Romaji…</span>
                       </span>
                     )}
                   </div>
 
-                  {/* Font Size */}
                   <div
                     role="group"
-                    aria-label="Ukuran teks lirik"
-                    className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono"
+                    aria-label="Mode tampilan aksara Jepang"
+                    className="inline-flex items-center rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono"
                   >
-                    {(["sm", "base", "lg"] as const).map((sz) => (
+                    {(
+                      [
+                        { id: "original", label: "Asli" },
+                        { id: "romaji", label: "Romaji" },
+                        { id: "interlinear", label: "Asli + Romaji" },
+                      ] as const
+                    ).map((mode) => (
                       <button
-                        key={sz}
+                        key={mode.id}
                         type="button"
-                        onClick={() => setFontSize(sz)}
-                        aria-pressed={fontSize === sz}
-                        className={`px-2 py-0.5 rounded cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-                          fontSize === sz
+                        onClick={() => setJapaneseMode(mode.id)}
+                        aria-pressed={japaneseMode === mode.id}
+                        className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                          japaneseMode === mode.id
                             ? "bg-surface text-ink-primary border border-border-strong font-bold"
                             : "text-ink-muted hover:text-ink-primary border border-transparent"
                         }`}
                       >
-                        {sz === "sm" ? "A-" : sz === "base" ? "A" : "A+"}
+                        {mode.label}
                       </button>
                     ))}
                   </div>
                 </div>
-
-                {/* Japanese Romaji Mode Row (Auto-detected) */}
-                {hasJapanese && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-mono uppercase text-ink-muted flex items-center gap-1.5">
-                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />
-                        <span>Lirik Jepang (Alfabet / Romaji):</span>
-                      </span>
-                      {isTransliteratingRomaji && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary">
-                          <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                          <span>Mengonversi Romaji…</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      role="group"
-                      aria-label="Mode tampilan aksara Jepang"
-                      className="inline-flex items-center rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono"
-                    >
-                      {(
-                        [
-                          { id: "original", label: "Asli" },
-                          { id: "romaji", label: "Romaji" },
-                          { id: "interlinear", label: "Asli + Romaji" },
-                        ] as const
-                      ).map((mode) => (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          onClick={() => setJapaneseMode(mode.id)}
-                          aria-pressed={japaneseMode === mode.id}
-                          className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-                            japaneseMode === mode.id
-                              ? "bg-surface text-ink-primary border border-border-strong font-bold"
-                              : "text-ink-muted hover:text-ink-primary border border-transparent"
-                          }`}
-                        >
-                          {mode.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {romajiError && (
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className="text-xs font-mono text-rose-700 dark:text-rose-400"
-                  >
-                    {romajiError}
-                  </p>
-                )}
-
-                {/* Translate Controls Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label
-                      htmlFor="lyrics-target-lang"
-                      className="text-[11px] font-mono uppercase text-ink-muted flex items-center gap-1"
-                    >
-                      <Languages className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-                      <span>Terjemahkan:</span>
-                    </label>
-                    <select
-                      id="lyrics-target-lang"
-                      name="target-lang"
-                      value={targetLang}
-                      onChange={(e) => setTargetLang(e.target.value)}
-                      className="px-2.5 py-1 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                    >
-                      {TARGET_LANGUAGES.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={handleTranslate}
-                      disabled={isTranslating}
-                      className="px-3 py-1 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 border border-sky-600/25 dark:border-sky-500/35 text-sky-700 dark:text-sky-200 text-xs font-mono font-semibold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
-                    >
-                      {isTranslating ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      <span>{isTranslating ? "Menerjemahkan…" : "Translate Lirik"}</span>
-                    </button>
-                  </div>
-
-                  {translatedLines && (
-                    <div
-                      role="group"
-                      aria-label="Mode tampilan terjemahan"
-                      className="inline-flex items-center rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono"
-                    >
-                      {(
-                        [
-                          { id: "bilingual", label: "Bilingual" },
-                          { id: "translated", label: "Terjemahan" },
-                          { id: "original", label: "Asli" },
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setTranslateMode(m.id)}
-                          aria-pressed={translateMode === m.id}
-                          className={`px-2 py-0.5 rounded cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
-                            translateMode === m.id
-                              ? "bg-surface text-sky-700 dark:text-sky-300 border border-border-strong font-bold"
-                              : "text-ink-muted hover:text-ink-primary border border-transparent"
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {translateError && (
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className="text-xs font-mono text-rose-700 dark:text-rose-400"
-                  >
-                    {translateError}
-                  </p>
-                )}
-
-                {/* Unique Chords Used Summary */}
-                {uniqueChords.length > 0 && !isEditingContent && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border-subtle">
-                    <span className="text-[11px] font-mono text-ink-muted mr-1 flex items-center gap-1">
-                      <Volume2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                      <span>Chord Dipakai (Klik untuk diagram &amp; bunyi):</span>
-                    </span>
-                    {uniqueChords.map((ch) => {
-                      const isActive = inspectedChord === ch;
-                      return (
-                        <button
-                          key={ch}
-                          type="button"
-                          onClick={() => handleInspectChord(ch)}
-                          className={`px-2.5 py-0.5 rounded-md border text-xs font-mono font-bold transition-colors cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-                            isActive
-                              ? "bg-ink-primary text-canvas border-ink-primary"
-                              : "bg-amber-500/12 border-amber-600/25 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
-                          }`}
-                        >
-                          {ch}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Collapsible YouTube Reference Player */}
-              <div className="studio-card rounded-xl overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border-subtle bg-inset">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <PlayCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
-                    <span className="text-xs font-mono font-semibold text-ink-primary truncate">
-                      Referensi Audio YouTube
-                    </span>
-                    {isResolvingYoutube && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-muted">
-                        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                        <span>Mencari video…</span>
-                      </span>
-                    )}
-                    {youtubeVideoId && !isResolvingYoutube && (
-                      <span className="hidden sm:inline text-[11px] font-mono text-ink-muted truncate max-w-[240px]">
-                        · {youtubeVideoTitle || youtubeVideoId}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {youtubeVideoId && (
-                      <a
-                        href={`https://www.youtube.com/watch?v=${youtubeVideoId}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border-subtle bg-surface hover:bg-elevated text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                      >
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                        <span className="hidden sm:inline">YouTube</span>
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setIsYoutubeExpanded((prev) => !prev)}
-                      aria-expanded={isYoutubeExpanded}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border-subtle bg-surface hover:bg-elevated text-[11px] font-mono font-medium text-ink-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                    >
-                      {isYoutubeExpanded ? (
-                        <>
-                          <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Sembunyikan</span>
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Tampilkan Player</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {isYoutubeExpanded && (
-                  <div className="p-4 space-y-3">
-                    {youtubeVideoId && YOUTUBE_VIDEO_ID_RE.test(youtubeVideoId) ? (
-                      <div className="aspect-video w-full overflow-hidden rounded-lg border border-border-subtle bg-black">
-                        <iframe
-                          key={youtubeVideoId}
-                          src={`https://www.youtube-nocookie.com/embed/${youtubeVideoId}`}
-                          title={
-                            youtubeVideoTitle ||
-                            `YouTube player untuk ${selectedSong.title}`
-                          }
-                          className="w-full h-full border-0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          allowFullScreen
-                          referrerPolicy="strict-origin-when-cross-origin"
-                        />
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-dashed border-border-strong bg-inset px-4 py-5 text-center space-y-1">
-                        {isResolvingYoutube ? (
-                          <div className="flex items-center justify-center gap-2 text-xs font-mono text-ink-secondary">
-                            <Loader2 className="w-4 h-4 animate-spin text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                            <span>Mencari video YouTube untuk &ldquo;{selectedSong.title}&rdquo;…</span>
-                          </div>
-                        ) : (
-                          <p className="text-xs font-mono text-ink-muted">
-                            {youtubeResolveNote ||
-                              "Belum ada video YouTube terpasang. Tempel URL atau ID YouTube di bawah ini."}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Quick Input: Ganti Link YouTube */}
-                    <form
-                      onSubmit={handleApplyYoutubeLink}
-                      className="flex flex-col sm:flex-row sm:items-center gap-2"
-                    >
-                      <label
-                        htmlFor="youtube-override-input"
-                        className="text-[11px] font-mono font-medium text-ink-secondary shrink-0"
-                      >
-                        Ganti Link YouTube:
-                      </label>
-                      <div className="flex flex-1 items-center gap-2 min-w-0">
-                        <input
-                          id="youtube-override-input"
-                          name="youtube-url-or-id"
-                          type="text"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={youtubeInput}
-                          onChange={(e) => {
-                            setYoutubeInput(e.target.value);
-                            if (youtubeInputError) setYoutubeInputError(null);
-                          }}
-                          placeholder="https://youtu.be/… atau watch?v=… atau ID 11 karakter"
-                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-primary placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                        />
-                        <button
-                          type="submit"
-                          className="px-3 py-1.5 rounded-lg border border-border-strong bg-elevated hover:bg-surface text-xs font-mono font-semibold text-ink-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                        >
-                          Terapkan
-                        </button>
-                        {isYoutubeManualOverride &&
-                          selectedSong.source !== "Custom Input" && (
-                            <button
-                              type="button"
-                              onClick={handleResetYoutubeOverride}
-                              className="px-2.5 py-1.5 rounded-lg border border-border-subtle bg-inset hover:bg-elevated text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                              title="Kembalikan ke video hasil pencarian otomatis"
-                            >
-                              Auto
-                            </button>
-                          )}
-                      </div>
-                    </form>
-
-                    {youtubeInputError && (
-                      <p
-                        role="status"
-                        aria-live="polite"
-                        className="text-[11px] font-mono text-rose-700 dark:text-rose-400"
-                      >
-                        {youtubeInputError}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Interactive Chord Diagram & Audio Preview Panel */}
-              {inspectedChord && !isEditingContent && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setInspectedChord(null)}
-                    aria-label="Tutup diagram chord"
-                    className="absolute top-3.5 right-3.5 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-elevated hover:bg-inset border border-border-subtle text-[11px] font-mono text-ink-secondary hover:text-ink-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                    title="Tutup diagram chord"
-                  >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                    <span>Tutup</span>
-                  </button>
-                  <ChordVoicingDiagram
-                    selectedChordName={inspectedChord}
-                    chordDiagrams={dynamicChordDiagrams}
-                    tuning={DEFAULT_GUITAR_TUNING}
-                    capo={0}
-                  />
-                </div>
               )}
 
-              {/* Song Sheet / Editor Body */}
-              <div
-                ref={scrollContainerRef}
-                className="studio-card rounded-xl p-5 sm:p-7"
-              >
-                {isEditingContent ? (
-                  <div className="space-y-3">
-                    <label
-                      htmlFor="lyrics-editor-textarea"
-                      className="block text-xs font-mono text-ink-secondary"
-                    >
-                      Gunakan format{" "}
-                      <code className="text-amber-700 dark:text-amber-300 font-semibold">
-                        [C]Lirik
-                      </code>{" "}
-                      atau tempel chord di baris atas lirik. Mendukung aksara Jepang (otomatis dikonversi ke Romaji setelah disimpan).
-                    </label>
-                    <textarea
-                      id="lyrics-editor-textarea"
-                      value={draftContent}
-                      onChange={(e) => setDraftContent(e.target.value)}
-                      rows={16}
-                      className="w-full p-4 rounded-lg border border-border-strong bg-inset font-mono text-sm text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 leading-relaxed"
-                    />
+              {romajiError && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs font-mono text-rose-700 dark:text-rose-400"
+                >
+                  {romajiError}
+                </p>
+              )}
+
+              {/* Row 4: Translate Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-border-subtle">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="lyrics-target-lang"
+                    className="text-[11px] font-mono uppercase text-ink-muted flex items-center gap-1"
+                  >
+                    <Languages className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                    <span>Terjemahkan:</span>
+                  </label>
+                  <select
+                    id="lyrics-target-lang"
+                    name="target-lang"
+                    value={targetLang}
+                    onChange={(e) => setTargetLang(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                  >
+                    {TARGET_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleTranslate}
+                    disabled={isTranslating}
+                    className="px-3 py-1 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 border border-sky-600/25 dark:border-sky-500/35 text-sky-700 dark:text-sky-200 text-xs font-mono font-semibold transition-colors active:scale-[0.98] cursor-pointer flex items-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
+                  >
+                    {isTranslating ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isTranslating ? "Menerjemahkan…" : "Translate Lirik"}</span>
+                  </button>
+                </div>
+
+                {translatedLines && (
+                  <div
+                    role="group"
+                    aria-label="Mode tampilan terjemahan"
+                    className="inline-flex items-center rounded-lg border border-border-subtle bg-inset p-0.5 text-[11px] font-mono"
+                  >
+                    {(
+                      [
+                        { id: "bilingual", label: "Bilingual" },
+                        { id: "translated", label: "Terjemahan" },
+                        { id: "original", label: "Asli" },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setTranslateMode(m.id)}
+                        aria-pressed={translateMode === m.id}
+                        className={`px-2 py-0.5 rounded cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
+                          translateMode === m.id
+                            ? "bg-surface text-sky-700 dark:text-sky-300 border border-border-strong font-bold"
+                            : "text-ink-muted hover:text-ink-primary border border-transparent"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
                   </div>
-                ) : (
-                  <div className={`font-mono leading-relaxed space-y-1.5 ${textSizeClass}`}>
-                    {parsedOriginalLines.map((origLine, idx) => {
-                      const romLine =
-                        parsedRomajiLines &&
-                        parsedRomajiLines.length === parsedOriginalLines.length
-                          ? parsedRomajiLines[idx]
-                          : parsedRomajiLines?.[idx];
+                )}
+              </div>
 
-                      // In "romaji" mode, render the transposed Romaji parsed line when available
-                      const line =
-                        effectiveJapaneseMode === "romaji" && romLine
-                          ? romLine
-                          : origLine;
+              {translateError && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs font-mono text-rose-700 dark:text-rose-400"
+                >
+                  {translateError}
+                </p>
+              )}
 
-                      const tr =
-                        translatedLines && idx < translatedLines.length
-                          ? translatedLines[idx]
-                          : null;
+              {/* Row 5: Unique Chords Quick-Trigger Bar */}
+              {uniqueChords.length > 0 && !isEditingContent && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-border-subtle">
+                  <span className="text-[11px] font-mono text-ink-muted mr-1 flex items-center gap-1">
+                    <Volume2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Chord Dipakai:</span>
+                  </span>
+                  {uniqueChords.map((ch) => {
+                    const isActive = activeDiagramChord === ch;
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => handleInspectChord(ch)}
+                        aria-pressed={isActive}
+                        className={`px-2.5 py-0.5 rounded-md border text-xs font-mono font-bold transition-colors cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                          isActive
+                            ? "bg-ink-primary text-canvas border-ink-primary"
+                            : "bg-amber-500/12 border-amber-600/25 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
+                        }`}
+                      >
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
-                      if (line.type === "empty") {
-                        return <div key={idx} className="h-3" />;
-                      }
+            {/* Song Sheet / Editor Body */}
+            <div
+              ref={scrollContainerRef}
+              className="studio-card rounded-xl p-5 sm:p-6"
+            >
+              {isEditingContent ? (
+                <div className="space-y-3">
+                  <label
+                    htmlFor="lyrics-editor-textarea"
+                    className="block text-xs font-mono text-ink-secondary"
+                  >
+                    Gunakan format{" "}
+                    <code className="text-amber-700 dark:text-amber-300 font-semibold">
+                      [C]Lirik
+                    </code>{" "}
+                    atau tempel chord di baris atas lirik. Mendukung aksara Jepang (otomatis dikonversi ke Romaji setelah disimpan).
+                  </label>
+                  <textarea
+                    id="lyrics-editor-textarea"
+                    value={draftContent}
+                    onChange={(e) => setDraftContent(e.target.value)}
+                    rows={16}
+                    className="w-full p-4 rounded-lg border border-border-strong bg-inset font-mono text-sm text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 leading-relaxed"
+                  />
+                </div>
+              ) : (
+                <div className={`font-mono leading-relaxed space-y-1.5 ${textSizeClass}`}>
+                  {parsedOriginalLines.map((origLine, idx) => {
+                    const romLine =
+                      parsedRomajiLines &&
+                      parsedRomajiLines.length === parsedOriginalLines.length
+                        ? parsedRomajiLines[idx]
+                        : parsedRomajiLines?.[idx];
 
-                      if (line.type === "section") {
-                        return (
-                          <div key={idx} className="pt-3 pb-1">
-                            <span className="inline-block px-2.5 py-0.5 rounded-md bg-elevated border border-border-subtle text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                              {line.sectionLabel}
-                            </span>
-                          </div>
-                        );
-                      }
+                    // In "romaji" mode, render the transposed Romaji parsed line when available
+                    const line =
+                      effectiveJapaneseMode === "romaji" && romLine
+                        ? romLine
+                        : origLine;
 
-                      if (line.type === "chord-only") {
-                        return (
-                          <div
-                            key={idx}
-                            className="whitespace-pre text-amber-700 dark:text-amber-400 font-bold tracking-wide pt-1"
-                          >
-                            {line.raw.split(/(\s+)/).map((part, pIdx) =>
-                              isChordToken(part) ? (
-                                <button
-                                  key={pIdx}
-                                  type="button"
-                                  onClick={() => handleInspectChord(part)}
-                                  className="hover:underline hover:text-amber-600 dark:hover:text-amber-200 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded"
-                                  title={`Lihat diagram & dengar ${part}`}
-                                >
-                                  {part}
-                                </button>
-                              ) : (
-                                <span key={pIdx}>{part}</span>
-                              )
-                            )}
-                          </div>
-                        );
-                      }
+                    const tr =
+                      translatedLines && idx < translatedLines.length
+                        ? translatedLines[idx]
+                        : null;
 
-                      const interlinearRomajiText =
-                        effectiveJapaneseMode === "interlinear"
-                          ? getRomajiPlainText(romLine)
-                          : "";
-                      const origPlainForCompare = getRomajiPlainText(origLine);
-                      const showInterlinearRomaji =
-                        Boolean(interlinearRomajiText) &&
-                        interlinearRomajiText !== origPlainForCompare;
+                    if (line.type === "empty") {
+                      return <div key={idx} className="h-3" />;
+                    }
 
-                      if (line.type === "inline-chords" && line.segments) {
-                        const showOriginal =
-                          translateMode !== "translated" || !tr?.translated_lyrics;
-                        const showTranslation =
-                          tr?.translated_lyrics && translateMode !== "original";
+                    if (line.type === "section") {
+                      return (
+                        <div key={idx} className="pt-3 pb-1">
+                          <span className="inline-block px-2.5 py-0.5 rounded-md bg-elevated border border-border-subtle text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                            {line.sectionLabel}
+                          </span>
+                        </div>
+                      );
+                    }
 
-                        return (
-                          <div key={idx} className="space-y-0.5">
-                            {showOriginal && (
-                              <div className="flex flex-wrap items-end leading-tight pt-1">
-                                {line.segments.map((seg, sIdx) => (
-                                  <span
-                                    key={sIdx}
-                                    className="inline-flex flex-col items-start mr-0.5"
-                                  >
-                                    {seg.chord ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleInspectChord(seg.chord!)}
-                                        className="text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-200 hover:underline font-bold text-[0.85em] min-h-[1.2em] select-none pr-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded"
-                                        title={`Lihat diagram & dengar ${seg.chord}`}
-                                      >
-                                        {seg.chord}
-                                      </button>
-                                    ) : (
-                                      <span className="text-[0.85em] min-h-[1.2em] select-none pr-1">
-                                        {"\u00A0"}
-                                      </span>
-                                    )}
-                                    <span className="text-ink-primary whitespace-pre">
-                                      {seg.text || "\u00A0"}
-                                    </span>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            {showOriginal && showInterlinearRomaji && (
-                              <p className="text-emerald-700 dark:text-emerald-300/90 text-[0.88em] pl-0.5">
-                                {interlinearRomajiText}
-                              </p>
-                            )}
-                            {showTranslation && (
-                              <p className="text-sky-700 dark:text-sky-300/90 italic text-[0.9em] pl-0.5">
-                                ↳ {tr.translated_lyrics}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      }
+                    if (line.type === "chord-only") {
+                      return (
+                        <div
+                          key={idx}
+                          className="whitespace-pre text-amber-700 dark:text-amber-400 font-bold tracking-wide pt-1"
+                        >
+                          {line.raw.split(/(\s+)/).map((part, pIdx) =>
+                            isChordToken(part) ? (
+                              <button
+                                key={pIdx}
+                                type="button"
+                                onClick={() => handleInspectChord(part)}
+                                className={`hover:underline hover:text-amber-600 dark:hover:text-amber-200 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded ${
+                                  inspectedChord === part
+                                    ? "underline decoration-emerald-500 decoration-2 underline-offset-2"
+                                    : ""
+                                }`}
+                                title={`Lihat diagram & dengar ${part}`}
+                              >
+                                {part}
+                              </button>
+                            ) : (
+                              <span key={pIdx}>{part}</span>
+                            )
+                          )}
+                        </div>
+                      );
+                    }
 
-                      // Plain lyrics
-                      const showOrigPlain =
+                    const interlinearRomajiText =
+                      effectiveJapaneseMode === "interlinear"
+                        ? getRomajiPlainText(romLine)
+                        : "";
+                    const origPlainForCompare = getRomajiPlainText(origLine);
+                    const showInterlinearRomaji =
+                      Boolean(interlinearRomajiText) &&
+                      interlinearRomajiText !== origPlainForCompare;
+
+                    if (line.type === "inline-chords" && line.segments) {
+                      const showOriginal =
                         translateMode !== "translated" || !tr?.translated_lyrics;
-                      const showTrPlain =
+                      const showTranslation =
                         tr?.translated_lyrics && translateMode !== "original";
 
                       return (
                         <div key={idx} className="space-y-0.5">
-                          {showOrigPlain && (
-                            <p className="text-ink-primary whitespace-pre-wrap">
-                              {line.raw}
-                            </p>
+                          {showOriginal && (
+                            <div className="flex flex-wrap items-end leading-tight pt-1">
+                              {line.segments.map((seg, sIdx) => (
+                                <span
+                                  key={sIdx}
+                                  className="inline-flex flex-col items-start mr-0.5"
+                                >
+                                  {seg.chord ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInspectChord(seg.chord!)}
+                                      className={`text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-200 hover:underline font-bold text-[0.85em] min-h-[1.2em] select-none pr-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded ${
+                                        inspectedChord === seg.chord
+                                          ? "underline decoration-emerald-500 decoration-2 underline-offset-2"
+                                          : ""
+                                      }`}
+                                      title={`Lihat diagram & dengar ${seg.chord}`}
+                                    >
+                                      {seg.chord}
+                                    </button>
+                                  ) : (
+                                    <span className="text-[0.85em] min-h-[1.2em] select-none pr-1">
+                                      {"\u00A0"}
+                                    </span>
+                                  )}
+                                  <span className="text-ink-primary whitespace-pre">
+                                    {seg.text || "\u00A0"}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
                           )}
-                          {showOrigPlain && showInterlinearRomaji && (
-                            <p className="text-emerald-700 dark:text-emerald-300/90 text-[0.88em]">
+                          {showOriginal && showInterlinearRomaji && (
+                            <p className="text-emerald-700 dark:text-emerald-300/90 text-[0.88em] pl-0.5">
                               {interlinearRomajiText}
                             </p>
                           )}
-                          {showTrPlain && (
-                            <p className="text-sky-700 dark:text-sky-300/90 italic text-[0.9em]">
-                              {translateMode === "bilingual" ? "↳ " : ""}
-                              {tr.translated_lyrics}
+                          {showTranslation && (
+                            <p className="text-sky-700 dark:text-sky-300/90 italic text-[0.9em] pl-0.5">
+                              ↳ {tr.translated_lyrics}
                             </p>
                           )}
                         </div>
                       );
-                    })}
-                  </div>
-                )}
+                    }
+
+                    // Plain lyrics
+                    const showOrigPlain =
+                      translateMode !== "translated" || !tr?.translated_lyrics;
+                    const showTrPlain =
+                      tr?.translated_lyrics && translateMode !== "original";
+
+                    return (
+                      <div key={idx} className="space-y-0.5">
+                        {showOrigPlain && (
+                          <p className="text-ink-primary whitespace-pre-wrap">
+                            {line.raw}
+                          </p>
+                        )}
+                        {showOrigPlain && showInterlinearRomaji && (
+                          <p className="text-emerald-700 dark:text-emerald-300/90 text-[0.88em]">
+                            {interlinearRomajiText}
+                          </p>
+                        )}
+                        {showTrPlain && (
+                          <p className="text-sky-700 dark:text-sky-300/90 italic text-[0.9em]">
+                            {translateMode === "bilingual" ? "↳ " : ""}
+                            {tr.translated_lyrics}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Sticky Right Utility Rail (~33%): YouTube Player + Chord Voicing Diagram */}
+          <aside
+            aria-label="Panel referensi audio dan diagram chord"
+            className="lg:col-span-4 space-y-4 min-w-0 lg:sticky lg:top-6 self-start"
+          >
+            {/* Collapsible YouTube Reference Player */}
+            <div className="studio-card rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border-subtle bg-inset">
+                <div className="flex items-center gap-2 min-w-0">
+                  <PlayCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-mono font-semibold text-ink-primary truncate">
+                    Referensi YouTube
+                  </span>
+                  {isResolvingYoutube && (
+                    <Loader2 className="w-3 h-3 animate-spin text-ink-muted shrink-0" aria-hidden="true" />
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {youtubeVideoId && (
+                    <a
+                      href={`https://www.youtube.com/watch?v=${youtubeVideoId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Buka video di YouTube"
+                      title="Buka video di YouTube"
+                      className="inline-flex items-center justify-center p-1.5 rounded-md border border-border-subtle bg-surface hover:bg-elevated text-ink-secondary hover:text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                    >
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsYoutubeExpanded((prev) => !prev)}
+                    aria-expanded={isYoutubeExpanded}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border-subtle bg-surface hover:bg-elevated text-[11px] font-mono font-medium text-ink-primary transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                  >
+                    {isYoutubeExpanded ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Tutup</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Buka</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            </>
+
+              {isYoutubeExpanded && (
+                <div className="p-3.5 space-y-2.5">
+                  {youtubeVideoId && YOUTUBE_VIDEO_ID_RE.test(youtubeVideoId) ? (
+                    <div className="aspect-video w-full overflow-hidden rounded-lg border border-border-subtle bg-black">
+                      <iframe
+                        key={youtubeVideoId}
+                        src={`https://www.youtube-nocookie.com/embed/${youtubeVideoId}`}
+                        title={
+                          youtubeVideoTitle ||
+                          `YouTube player untuk ${selectedSong.title}`
+                        }
+                        className="w-full h-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                        referrerPolicy="strict-origin-when-cross-origin"
+                      />
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-border-strong bg-inset px-3 py-4 text-center space-y-1">
+                      {isResolvingYoutube ? (
+                        <div className="flex items-center justify-center gap-2 text-xs font-mono text-ink-secondary">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                          <span>Mencari video YouTube…</span>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] font-mono text-ink-muted">
+                          {youtubeResolveNote ||
+                            "Belum ada video YouTube terpasang. Tempel URL atau ID YouTube di bawah."}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Quick Input: Ganti Link YouTube */}
+                  <form onSubmit={handleApplyYoutubeLink} className="space-y-1.5">
+                    <label
+                      htmlFor="youtube-override-input"
+                      className="block text-[11px] font-mono font-medium text-ink-secondary"
+                    >
+                      Ganti Link YouTube
+                    </label>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <input
+                        id="youtube-override-input"
+                        name="youtube-url-or-id"
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={youtubeInput}
+                        onChange={(e) => {
+                          setYoutubeInput(e.target.value);
+                          if (youtubeInputError) setYoutubeInputError(null);
+                        }}
+                        placeholder="youtu.be/… atau ID 11 char"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-primary placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1.5 rounded-lg border border-border-strong bg-elevated hover:bg-surface text-xs font-mono font-semibold text-ink-primary transition-colors active:scale-[0.98] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                      >
+                        Terapkan
+                      </button>
+                      {isYoutubeManualOverride &&
+                        selectedSong.source !== "Custom Input" && (
+                          <button
+                            type="button"
+                            onClick={handleResetYoutubeOverride}
+                            className="px-2 py-1.5 rounded-lg border border-border-subtle bg-inset hover:bg-elevated text-[11px] font-mono text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                            title="Kembalikan ke video hasil pencarian otomatis"
+                          >
+                            Auto
+                          </button>
+                        )}
+                    </div>
+                  </form>
+
+                  {youtubeInputError && (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className="text-[11px] font-mono text-rose-700 dark:text-rose-400"
+                    >
+                      {youtubeInputError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Song Chord Voicing Diagram Panel */}
+            {!isEditingContent && activeDiagramChord ? (
+              <ChordVoicingDiagram
+                compact
+                selectedChordName={activeDiagramChord}
+                activeChordName={inspectedChord}
+                chordDiagrams={songChordDiagrams}
+                tuning={DEFAULT_GUITAR_TUNING}
+                capo={0}
+                onSelectChord={handleInspectChord}
+              />
+            ) : (
+              <div className="studio-card rounded-xl p-4 space-y-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-border-subtle">
+                  <Grid className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <h3 className="text-xs font-semibold text-ink-primary">
+                    Chord Voicing Diagram
+                  </h3>
+                </div>
+                <p className="text-xs font-mono text-ink-muted leading-relaxed">
+                  {isEditingContent
+                    ? "Simpan perubahan di editor untuk menampilkan diagram chord dari lagu ini."
+                    : "Lagu ini hanya berisi lirik tanpa notasi chord. Klik “Edit / Tambah Chord” untuk menambahkan notasi seperti [C], [G], [Am]."}
+                </p>
+              </div>
+            )}
+          </aside>
+        </div>
+      ) : (
+        /* Empty / Initial State: Centered Verified Quick-Pick Cards */
+        <section
+          aria-label="Pilihan cepat lagu terverifikasi"
+          className="space-y-4 pt-1"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold tracking-tight text-ink-primary">
+                Pilihan Cepat Terverifikasi
+              </h3>
+              {!isLoadingInitial && verifiedSongs.length > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-600/25 dark:border-emerald-500/30 text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {verifiedSongs.length} lagu · Chord Akurat
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-ink-muted">
+              Pilih lagu di bawah atau ketik judul di kolom pencarian atas.
+            </p>
+          </div>
+
+          {isLoadingInitial ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="studio-card rounded-xl p-4 h-[108px] animate-pulse space-y-3"
+                >
+                  <div className="h-4 w-3/4 rounded bg-elevated" />
+                  <div className="h-3 w-1/2 rounded bg-inset" />
+                  <div className="h-3 w-2/3 rounded bg-inset mt-4" />
+                </div>
+              ))}
+            </div>
+          ) : verifiedSongs.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {verifiedSongs.map((song) => (
+                <button
+                  key={song.id}
+                  type="button"
+                  onClick={() => handleSelectQuickPick(song)}
+                  className="group studio-card rounded-xl p-4 text-left flex flex-col justify-between gap-3 transition-colors transition-transform duration-100 hover:border-emerald-600/40 dark:hover:border-emerald-500/40 hover:bg-elevated/60 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+                >
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold tracking-tight text-ink-primary truncate group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors">
+                        {song.title}
+                      </p>
+                      <p className="text-xs text-ink-secondary truncate mt-0.5">
+                        {song.artist}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {song.has_japanese && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/12 border border-amber-600/25 dark:border-amber-500/30 text-amber-700 dark:text-amber-300">
+                          JP
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-500/12 border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>Chord</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border-subtle text-[11px] font-mono text-ink-muted tabular-nums">
+                    <span>
+                      Key <strong className="text-ink-primary">{song.key}</strong> ·{" "}
+                      {song.bpm} BPM
+                    </span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium opacity-80 group-hover:opacity-100">
+                      Buka
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
           ) : (
-            <div className="studio-card rounded-xl border-dashed py-16 flex flex-col items-center justify-center text-center px-4">
-              <FileText className="w-10 h-10 text-ink-muted mb-3" aria-hidden="true" />
+            <div className="studio-card rounded-xl p-6 text-center space-y-2">
               <p className="text-sm font-semibold text-ink-primary">
-                Pilih lagu di sebelah kiri atau cari judul lagu
+                Mulai dengan mencari judul lagu atau artis di atas
               </p>
-              <p className="text-xs text-ink-secondary mt-1 max-w-md">
-                Anda dapat memutar referensi YouTube, menaikkan/menurunkan nada chord secara instan, mengonversi lirik Jepang ke Romaji, dan menerjemahkan lirik.
+              <p className="text-xs text-ink-secondary">
+                Atau klik &ldquo;Paste / Tulis Chord Sendiri&rdquo; untuk membuat sheet lagu baru.
               </p>
             </div>
           )}
-        </div>
-      </div>
+
+          {/* Compact Studio Capability Strip */}
+          <div className="studio-inset rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-ink-secondary">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1.5">
+                <Search className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <span>Autocomplete multi-sumber</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowUp className="w-3 h-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>Transpose ±12 semitone &amp; ♯/♭</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <PlayCircle className="w-3 h-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                <span>Referensi YouTube + Voicing interaktif</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Languages className="w-3 h-3 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                <span>Romaji Jepang &amp; Terjemahan</span>
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

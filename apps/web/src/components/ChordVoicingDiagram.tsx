@@ -13,6 +13,7 @@ interface ChordVoicingDiagramProps {
   chordDiagrams: ChordDiagram[];
   tuning?: string[];
   capo?: number;
+  compact?: boolean;
   onSelectChord?: (chordName: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function ChordVoicingDiagram({
   chordDiagrams,
   tuning = DEFAULT_GUITAR_TUNING,
   capo = 0,
+  compact = false,
   onSelectChord,
 }: ChordVoicingDiagramProps) {
   const currentDiagram = useMemo(() => {
@@ -90,9 +92,17 @@ export function ChordVoicingDiagram({
   const fretSpacing = (gridBottom - gridTop) / numFrets;
 
   return (
-    <div className="studio-card w-full rounded-xl p-4 sm:p-5 space-y-4">
+    <div
+      className={`studio-card w-full rounded-xl ${
+        compact ? "p-3.5 space-y-3" : "p-4 sm:p-5 space-y-4"
+      }`}
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle ${
+          compact ? "pb-2.5" : "pb-3"
+        }`}
+      >
         <div className="flex items-center gap-2">
           <Grid className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <h3 className="text-xs font-semibold text-ink-primary">
@@ -121,13 +131,21 @@ export function ChordVoicingDiagram({
       </div>
 
       {/* Main SVG Chord Box + Voicing Metadata */}
-      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center justify-between gap-4 bg-inset border border-border-subtle rounded-lg p-3">
+      <div
+        className={`flex items-center justify-between bg-inset border border-border-subtle rounded-lg ${
+          compact
+            ? "flex-col gap-3 p-2.5"
+            : "flex-col sm:flex-row lg:flex-col xl:flex-row gap-4 p-3"
+        }`}
+      >
         <div className="relative flex-shrink-0">
           <svg
             width={svgWidth}
             height={svgHeight}
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-            className="select-none overflow-visible"
+            className={`select-none overflow-visible ${
+              compact ? "w-[196px] h-auto" : ""
+            }`}
             role="img"
             aria-label={`Guitar chord diagram for ${currentDiagram.chord}`}
           >
