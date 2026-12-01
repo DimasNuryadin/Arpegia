@@ -838,3 +838,31 @@ class RomajiTransliterateResponse(BaseModel):
     )
 
 
+class ChordLyricsSuggestion(BaseModel):
+    """Lightweight typeahead suggestion item returned by GET /api/v1/chords-lyrics/suggest."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(..., description="Unique song identifier (e.g. 'builtin-sheila-dan' or 'lrclib-123')")
+    title: str = Field(..., description="Song title")
+    artist: str = Field(..., description="Performing artist name")
+    has_chords: bool = Field(..., description="Whether verified/cached guitar chords are available")
+    has_japanese: bool = Field(
+        default=False,
+        description="Whether title, artist, or lyrics contain Japanese characters (Hiragana/Katakana/Kanji)",
+    )
+    source: str = Field(..., description="Suggestion source label")
+
+
+class ChordLyricsSuggestResponse(BaseModel):
+    """Canonical response contract for GET /api/v1/chords-lyrics/suggest."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    query: str = Field(..., description="Search query string")
+    suggestions: List[ChordLyricsSuggestion] = Field(
+        default_factory=list,
+        description="Ranked and deduplicated autocomplete song suggestions",
+    )
+
+

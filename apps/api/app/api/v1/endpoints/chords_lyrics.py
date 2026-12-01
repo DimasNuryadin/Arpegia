@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.schemas.analysis import (
+    ChordLyricsSuggestResponse,
     RomajiTransliterateRequest,
     RomajiTransliterateResponse,
     YouTubeResolveResponse,
@@ -12,6 +13,7 @@ from app.services.chords_lyrics_service import (
     contains_japanese,
     resolve_youtube_video,
     search_songs_and_lyrics,
+    suggest_songs_for_query,
     translate_lyrics_preserving_chords,
     transliterate_japanese_preserving_chords,
 )
@@ -36,6 +38,22 @@ async def search_lyrics_chords(
         "total": len(results),
         "results": results,
     }
+
+
+@router.get(
+    "/suggest",
+    response_model=ChordLyricsSuggestResponse,
+    summary="Fast autocomplete/typeahead song suggestions for Lyrics & Chords search",
+)
+async def suggest_lyrics_chords(
+    q: str = Query("", description="Partial song title or artist name"),
+    limit: int = Query(8, ge=1, le=15, description="Maximum number of suggestions (1..15)"),
+) -> ChordLyricsSuggestResponse:
+    suggestions = suggest_songs_for_query(q, limit=limit)
+    return ChordLyricsSuggestResponse(
+        query=q,
+        suggestions=suggestions,
+    )
 
 
 @router.post("/translate", summary="Translate song lyrics while preserving chord lines")
