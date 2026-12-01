@@ -295,3 +295,105 @@ async def test_corrupt_non_audio_29_byte_text_fails_loudly_sync_and_async(
     assert final_poll["result"] is None
     assert final_poll["error"] is not None
     assert final_poll["error"]["code"] in ("AUDIO_DECODE_FAILED", "PIPELINE_FAILED")
+
+
+def _synth_pop_chord_with_overtones_and_bleed(
+    frequencies: List[float],
+    duration_s: float,
+    bleed_frequencies: List[float],
+    sr: int = 22050,
+    h2_ratio: float = 0.28,
+    h3_ratio: float = 0.14,
+    bleed_amp: float = 0.08,
+    amplitude: float = 0.70,
+) -> np.ndarray:
+    """Synthesize pop-style chord audio with 2nd/3rd harmonics and subtle vocal bleed on 7th/9th tones."""
+    n = int(sr * duration_s)
+    t = np.linspace(0.0, duration_s, n, endpoint=False, dtype=np.float32)
+    n_tones = max(len(frequencies), 1)
+    wave_sum = sum(np.sin(2.0 * np.pi * f * t) for f in frequencies) / n_tones
+    for f in frequencies:
+        wave_sum += (h2_ratio / n_tones) * np.sin(2.0 * np.pi * (2.0 * f) * t)
+        wave_sum += (h3_ratio / n_tones) * np.sin(2.0 * np.pi * (3.0 * f) * t)
+    if bleed_frequencies and bleed_amp > 0.0:
+        wave_sum += bleed_amp * (
+            sum(np.sin(2.0 * np.pi * bf * t) for bf in bleed_frequencies) / len(bleed_frequencies)
+        )
+    # Rhythmic strum pulse at 120 BPM (2 Hz) so beat tracker locks onto pop meter
+    strum_env = 0.75 + 0.25 * np.abs(np.cos(2.0 * np.pi * 1.0 * t))
+    fade = min(0.02, duration_s * 0.1)
+    edge_env = np.minimum(1.0, t / max(fade, 1e-4)) * np.minimum(1.0, (duration_s - t) / max(fade, 1e-4))
+    return (wave_sum * strum_env * edge_env * amplitude).astype(np.float32)
+
+
+@pytest.mark.anyio
+async def test_fast_pop_chord_changes_with_overtones_and_bleed_no_stuck_or_spurious_maj7(
+    client: AsyncClient,
+) -> None:
+    """Fast 1-2 bar pop chord changes with overtones & vocal bleed must not get stuck >15s
+    and basic triads (C, G, Am, F) must not be beaten by spurious maj7 labels.
+    """
+    # 20s track at 120 BPM (1 bar = 2.0s, half-bar = 1.0s): fast 1s and 2s chord changes
+    pop_sequence: List[Tuple[List[float], float, List[float], str]] = [
+        ([261.63, 329.63, 392.00], 1.0, [493.88], "C"),   # C + B4 vocal bleed
+        ([196.00, 246.94, 293.66], 1.0, [369.99], "G"),   # G + F#4 vocal bleed
+        ([220.00, 261.63, 329.63], 2.0, [392.00], "Am"),  # Am + G4 vocal bleed
+        ([174.61, 220.00, 261.63], 1.0, [329.63], "F"),   # F + E4 vocal bleed
+        ([196.00, 246.94, 293.66], 1.0, [369.99], "G"),   # G + F#4 vocal bleed
+        ([261.63, 329.63, 392.00], 2.0, [493.88], "C"),   # C + B4 vocal bleed
+        ([220.00, 261.63, 329.63], 1.0, [392.00], "Am"),  # Am + G4 vocal bleed
+        ([174.61, 220.00, 261.63], 1.0, [329.63], "F"),   # F + E4 vocal bleed
+        ([261.63, 329.63, 392.00], 1.0, [493.88], "C"),   # C + B4 vocal bleed
+        ([196.00, 246.94, 293.66], 1.0, [369.99], "G"),   # G + F#4 vocal bleed
+        ([220.00, 261.63, 329.63], 2.0, [392.00], "Am"),  # Am + G4 vocal bleed
+        ([174.61, 220.00, 261.63], 2.0, [329.63], "F"),   # F + E4 vocal bleed
+        ([261.63, 329.63, 392.00], 2.0, [493.88], "C"),   # C + B4 vocal bleed
+        ([196.00, 246.94, 293.66], 2.0, [369.99], "G"),   # G + F#4 vocal bleed
+    ]
+    chunks = [
+        _synth_pop_chord_with_overtones_and_bleed(freqs, dur, bleed)
+        for freqs, dur, bleed, _ in pop_sequence
+    ]
+    wav_bytes = _encode_wav_bytes(np.concatenate(chunks), sr=22050)
+
+    resp = await client.post(
+        "/api/v1/analyze?mode=fast_chords",
+        files={"file": ("fast_pop_bleed.wav", wav_bytes, "audio/wav")},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["status"] == "completed"
+
+    chords = [c for c in data["chords"] if c["chord"] != "N"]
+    assert len(chords) >= 10, f"Expected fast chord transitions, got only {len(chords)}: {chords}"
+
+    max_dur = max(c["end_time"] - c["start_time"] for c in chords)
+    assert max_dur <= 15.0, f"Chord got stuck for {max_dur:.2f}s (> 15s): {chords}"
+
+    labels = [c["chord"] for c in chords]
+    for expected_triad in ("C", "G", "Am", "F"):
+        assert expected_triad in labels, f"Missing basic triad '{expected_triad}' in {labels}"
+
+    spurious_maj7 = [lbl for lbl in labels if lbl in ("Cmaj7", "Gmaj7", "Fmaj7")]
+    assert len(spurious_maj7) == 0, f"Basic triads beaten by spurious maj7 labels: {labels}"
+
+
+@pytest.mark.anyio
+async def test_strong_seventh_chords_g7_dm7_cmaj7_remain_recognized(client: AsyncClient) -> None:
+    """Genuine 4-note chords (G7, Dm7, Cmaj7) with strong extension tones must still win over triads."""
+    wav_bytes = _build_progression_wav(
+        [
+            ([196.00, 246.94, 293.66, 349.23], 2.0),  # G7: G3, B3, D4, F4
+            ([146.83, 174.61, 220.00, 261.63], 2.0),  # Dm7: D3, F3, A3, C4
+            ([261.63, 329.63, 392.00, 493.88], 2.0),  # Cmaj7: C4, E4, G4, B4
+        ]
+    )
+
+    resp = await client.post(
+        "/api/v1/analyze?mode=fast_chords",
+        files={"file": ("genuine_sevenths.wav", wav_bytes, "audio/wav")},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    labels = [c["chord"] for c in data["chords"] if c["chord"] != "N"]
+    assert labels == ["G7", "Dm7", "Cmaj7"], f"Expected ['G7', 'Dm7', 'Cmaj7'], got {data['chords']}"

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import {
   KeyRound,
   Activity,
@@ -18,33 +18,14 @@ interface MetadataCardProps {
   isPlaying: boolean;
 }
 
-export function MetadataCard({
+export const MetadataCard = React.memo(function MetadataCard({
   metadata,
   chordsCount,
   averageConfidence,
   isPlaying,
 }: MetadataCardProps) {
-  const [pulse, setPulse] = useState(false);
-
-  useEffect(() => {
-    if (!isPlaying || !metadata.bpm) return;
-    const intervalMs = Math.max(100, (60 / metadata.bpm) * 1000);
-    let pulseTimeout: ReturnType<typeof setTimeout> | null = null;
-
-    const interval = setInterval(() => {
-      setPulse(true);
-      if (pulseTimeout) clearTimeout(pulseTimeout);
-      pulseTimeout = setTimeout(() => setPulse(false), 120);
-    }, intervalMs);
-
-    return () => {
-      clearInterval(interval);
-      if (pulseTimeout) clearTimeout(pulseTimeout);
-      setPulse(false);
-    };
-  }, [isPlaying, metadata.bpm]);
-
-  const activePulse = isPlaying && pulse;
+  const beatIntervalMs =
+    metadata.bpm > 0 ? Math.max(180, Math.round((60 / metadata.bpm) * 1000)) : 600;
 
   const formatDuration = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -101,10 +82,15 @@ export function MetadataCard({
             <span className="text-xs font-medium truncate">Tempo</span>
             <Activity
               className={`w-3.5 h-3.5 flex-shrink-0 transition-colors ${
-                activePulse
-                  ? "text-emerald-500 scale-110"
+                isPlaying
+                  ? "text-emerald-500 animate-bpm-pulse"
                   : "text-ink-muted"
               }`}
+              style={
+                isPlaying
+                  ? { animationDuration: `${beatIntervalMs}ms` }
+                  : undefined
+              }
               aria-hidden="true"
             />
           </div>
@@ -117,8 +103,15 @@ export function MetadataCard({
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-mono text-ink-muted">
             <span
               className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                activePulse ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600"
+                isPlaying
+                  ? "bg-emerald-500 animate-bpm-pulse"
+                  : "bg-zinc-400 dark:bg-zinc-600"
               }`}
+              style={
+                isPlaying
+                  ? { animationDuration: `${beatIntervalMs}ms` }
+                  : undefined
+              }
             />
             <span className="truncate">{isPlaying ? "Pulse active" : "Metronome ready"}</span>
           </div>
@@ -152,4 +145,4 @@ export function MetadataCard({
       </div>
     </div>
   );
-}
+});

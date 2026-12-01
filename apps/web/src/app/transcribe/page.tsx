@@ -31,6 +31,7 @@ import {
   Zap,
 } from "lucide-react";
 import Link from "next/link";
+import type { ChordData } from "../../types";
 
 function formatKeySignature(keySig: string, semitones: number): string {
   if (!keySig || semitones === 0) return keySig;
@@ -137,6 +138,21 @@ export default function TranscribePage() {
   const transposedKeySignature = useMemo(() => {
     return formatKeySignature(analysisData.metadata.key, transposeSemitones);
   }, [analysisData.metadata.key, transposeSemitones]);
+
+  const metadataWithTransposedKey = useMemo(
+    () => ({
+      ...analysisData.metadata,
+      key: transposedKeySignature,
+    }),
+    [analysisData.metadata, transposedKeySignature]
+  );
+
+  const handleSelectChordForVoicing = useCallback(
+    (chord: ChordData) => {
+      handleActiveChordChange(chord);
+    },
+    [handleActiveChordChange]
+  );
 
   // Automatic Capo suggestion based on current transposed chords & key
   const capoSuggestion = useMemo(() => {
@@ -307,10 +323,7 @@ export default function TranscribePage() {
           {/* 3. Audio Metadata Overview */}
           <section aria-label="Audio Metadata Overview">
             <MetadataCard
-              metadata={{
-                ...analysisData.metadata,
-                key: transposedKeySignature,
-              }}
+              metadata={metadataWithTransposedKey}
               chordsCount={analysisData.chords.length}
               averageConfidence={averageConfidence}
               isPlaying={isPlaying}
@@ -503,9 +516,7 @@ export default function TranscribePage() {
                 simplifyChords={simplifyChords}
                 onActiveChordChange={handleActiveChordChange}
                 selectedChordForVoicing={activeChord}
-                onSelectChordForVoicing={(chord) =>
-                  handleActiveChordChange(chord)
-                }
+                onSelectChordForVoicing={handleSelectChordForVoicing}
                 onPlaybackTimeChange={handlePlaybackTimeChange}
                 seekRequest={seekRequest}
                 pauseRequest={pauseRequest}

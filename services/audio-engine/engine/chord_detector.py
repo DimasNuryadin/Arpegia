@@ -41,18 +41,18 @@ class ChordDetector:
     CHORD_TYPES: List[Tuple[str, List[int], str, float]] = [
         ("maj", [0, 4, 7], "", 0.00),
         ("min", [0, 3, 7], "m", 0.00),
-        ("7", [0, 4, 7, 10], "7", 0.055),
-        ("maj7", [0, 4, 7, 11], "maj7", 0.055),
-        ("m7", [0, 3, 7, 10], "m7", 0.055),
+        ("7", [0, 4, 7, 10], "7", 0.095),
+        ("maj7", [0, 4, 7, 11], "maj7", 0.095),
+        ("m7", [0, 3, 7, 10], "m7", 0.095),
         ("sus2", [0, 2, 7], "sus2", 0.04),
         ("sus4", [0, 5, 7], "sus4", 0.04),
         ("dim", [0, 3, 6], "dim", 0.03),
-        ("dim7", [0, 3, 6, 9], "dim7", 0.065),
-        ("m7b5", [0, 3, 6, 10], "m7b5", 0.065),
+        ("dim7", [0, 3, 6, 9], "dim7", 0.110),
+        ("m7b5", [0, 3, 6, 10], "m7b5", 0.110),
         ("aug", [0, 4, 8], "aug", 0.04),
         ("5", [0, 7], "5", 0.095),
-        ("6", [0, 4, 7, 9], "6", 0.065),
-        ("add9", [0, 4, 7, 2], "add9", 0.065),
+        ("6", [0, 4, 7, 9], "6", 0.110),
+        ("add9", [0, 4, 7, 2], "add9", 0.110),
     ]
 
     # Major and natural/harmonic minor scale degrees for diatonic key prior
@@ -84,7 +84,7 @@ class ChordDetector:
         self,
         sample_rate: int = 22050,
         hop_length: int = 512,
-        min_segment_duration: float = 0.20,
+        min_segment_duration: float = 0.40,
         stay_probability: float = 0.88,
         snap_tolerance_seconds: float = 0.12,
     ):
@@ -218,13 +218,14 @@ class ChordDetector:
                     w *= 1.15
                 trans[i, j] = w
 
-        # Normalize off-diagonals to sum to (1 - stay_prob), set diagonal to stay_prob
+        # Scale off-diagonals relative to row max instead of dividing across 168 states
+        # so log_stay - max_off_diag = ln(p_stay / (1 - p_stay)) (~1.99 nats for 0.88)
         p_stay = float(np.clip(self.stay_probability, 0.5, 0.98))
         for i in range(n):
             trans[i, i] = 0.0
-            row_sum = float(np.sum(trans[i]))
-            if row_sum > 0:
-                trans[i] *= (1.0 - p_stay) / row_sum
+            row_max = float(np.max(trans[i]))
+            if row_max > 0:
+                trans[i] *= (1.0 - p_stay) / row_max
             trans[i, i] = p_stay
 
         return np.log(np.maximum(trans, 1e-12))
@@ -312,8 +313,8 @@ class ChordDetector:
         # 3. Missing chord-tone penalty (prevents 4-note chords like G7 beating 3-note Bdim when G is absent)
         # Check minimum chroma strength among required chord tones
         n_tones = np.sum(chord_masks, axis=1)  # 2, 3, or 4
-        # Expected minimum share per present tone ~ 0.12 / n_tones
-        tone_present = (c_l1[None, :] >= 0.06).astype(np.float64)
+        # Expected minimum share per present tone ~ 0.085 to filter vocal/overtone bleed
+        tone_present = (c_l1[None, :] >= 0.085).astype(np.float64)
         missing_tones = np.maximum(0.0, n_tones - (chord_masks @ tone_present[0]))
         missing_penalty = 0.14 * (missing_tones / np.maximum(n_tones, 1.0))
 
@@ -639,7 +640,7 @@ class ChordDetector:
             scores_matrix[:, s_idx] = frame_scores
 
             # Temperature-scaled softmax for calibrated emission probabilities
-            beta = 12.0
+            beta = 16.0
             scaled = (frame_scores - np.max(frame_scores)) * beta
             exp_s = np.exp(scaled)
             probs_matrix[:, s_idx] = exp_s / np.sum(exp_s)

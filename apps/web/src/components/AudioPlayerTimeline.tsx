@@ -99,6 +99,17 @@ function resamplePeaks(peaks: number[], targetCount = 140): number[] {
   return out;
 }
 
+function findChordIndexAtTime(chords: ChordData[], timeSec: number): number {
+  if (!chords || chords.length === 0) return -1;
+  const idx = chords.findIndex(
+    (c) => timeSec >= c.start_time && timeSec < c.end_time
+  );
+  if (idx !== -1) return idx;
+  return timeSec >= chords[chords.length - 1].end_time
+    ? chords.length - 1
+    : 0;
+}
+
 export function AudioPlayerTimeline({
   chords,
   totalDuration,
@@ -205,12 +216,36 @@ export function AudioPlayerTimeline({
   const lastHandledSeekSeqRef = useRef<number>(0);
   const lastHandledPauseSeqRef = useRef<number>(pauseRequest?.seq ?? 0);
   const lastNotifiedTimeRef = useRef<number>(-1);
+  const lastNotifiedPlayingRef = useRef<boolean>(false);
+  const lastParentNotifyTimestampRef = useRef<number>(0);
   const lastStateCommitRef = useRef<number>(0);
+  const lastUiChordIndexRef = useRef<number>(-1);
+  const lastNotifiedChordKeyRef = useRef<string | null | undefined>(undefined);
 
-  // Refs for rAF loop so we never restart rAF unnecessarily
+  // Refs for rAF loop & callbacks so passive effects never chain updates at 25fps
+  const onActiveChordChangeRef = useRef(onActiveChordChange);
+  const onPlaybackTimeChangeRef = useRef(onPlaybackTimeChange);
+  const isPlayingRef = useRef(isPlaying);
+  const chordsRef = useRef(chords);
   const followPlayheadRef = useRef(followPlayhead);
   const pixelsPerSecondRef = useRef(pixelsPerSecond);
   const loopConfigRef = useRef({ enabled: false, a: null as number | null, b: null as number | null });
+
+  useEffect(() => {
+    onActiveChordChangeRef.current = onActiveChordChange;
+  }, [onActiveChordChange]);
+
+  useEffect(() => {
+    onPlaybackTimeChangeRef.current = onPlaybackTimeChange;
+  }, [onPlaybackTimeChange]);
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    chordsRef.current = chords;
+  }, [chords]);
 
   useEffect(() => {
     followPlayheadRef.current = followPlayhead;
@@ -381,17 +416,9 @@ export function AudioPlayerTimeline({
 
   // Active chord index & next chord lookup
   const { activeChordIndex, activeChord, nextChord } = useMemo(() => {
-    if (!chords || chords.length === 0) {
-      return { activeChordIndex: -1, activeChord: null, nextChord: null };
-    }
-    let idx = chords.findIndex(
-      (c) => currentTime >= c.start_time && currentTime < c.end_time
-    );
+    const idx = findChordIndexAtTime(chords, currentTime);
     if (idx === -1) {
-      idx =
-        currentTime >= chords[chords.length - 1].end_time
-          ? chords.length - 1
-          : 0;
+      return { activeChordIndex: -1, activeChord: null, nextChord: null };
     }
     const current = chords[idx] || null;
     // Find next chord segment (skipping duplicate identical chord labels if adjacent)
@@ -407,6 +434,10 @@ export function AudioPlayerTimeline({
     }
     return { activeChordIndex: idx, activeChord: current, nextChord: next };
   }, [chords, currentTime]);
+
+  useEffect(() => {
+    lastUiChordIndexRef.current = activeChordIndex;
+  }, [activeChordIndex]);
 
   // Display labels for Hero & Next Chord (respecting Transpose, Capo, and Simple/Full mode)
   const activeDisplayChord = useMemo(() => {
@@ -543,6 +574,26 @@ export function AudioPlayerTimeline({
     [totalDuration]
   );
 
+  // Coarse parent notification helper (>= 220ms during playback, immediate on play/pause/seek)
+  // Called from rAF or user handlers so passive effects never chain parent state updates at 25fps.
+  const notifyPlaybackTime = useCallback(
+    (time: number, playing: boolean, nowMs: number, force = false) => {
+      if (
+        !force &&
+        lastNotifiedPlayingRef.current === playing &&
+        (nowMs - lastParentNotifyTimestampRef.current < 220 ||
+          Math.abs(time - lastNotifiedTimeRef.current) < 0.05)
+      ) {
+        return;
+      }
+      lastParentNotifyTimestampRef.current = nowMs;
+      lastNotifiedTimeRef.current = time;
+      lastNotifiedPlayingRef.current = playing;
+      onPlaybackTimeChangeRef.current?.(time, playing);
+    },
+    []
+  );
+
   // Keep DOM scroll aligned when zoom/follow/duration changes while paused
   useEffect(() => {
     syncVisualPlayhead(currentTimeRef.current);
@@ -582,6 +633,7 @@ export function AudioPlayerTimeline({
         if (audioRef.current && !audioRef.current.paused) {
           audioRef.current.pause();
         }
+        lastNotifiedPlayingRef.current = false;
         setIsPlaying(false);
         animFrameRef.current = requestAnimationFrame(loop);
         return;
@@ -594,6 +646,8 @@ export function AudioPlayerTimeline({
         lastHandledSeekSeqRef.current = seekRequest.seq;
         const clamped = Math.max(0, Math.min(totalDuration, seekRequest.time));
         currentTimeRef.current = clamped;
+        lastNotifiedTimeRef.current = clamped;
+        lastParentNotifyTimestampRef.current = timestamp;
         setCurrentTime(clamped);
         syncVisualPlayhead(clamped);
         if (audioRef.current && audioUrl) {
@@ -603,21 +657,29 @@ export function AudioPlayerTimeline({
 
       if (isPlaying) {
         let nextTime = currentTimeRef.current;
+        let ended = false;
 
         if (audioRef.current && audioUrl) {
           nextTime = audioRef.current.currentTime;
           if (audioRef.current.ended) {
-            lastSynthChordKeyRef.current = null;
-            setIsPlaying(false);
-            nextTime = 0;
+            ended = true;
           }
         } else {
           nextTime = currentTimeRef.current + delta * playbackRate;
           if (nextTime >= totalDuration) {
-            lastSynthChordKeyRef.current = null;
-            setIsPlaying(false);
-            nextTime = 0;
+            ended = true;
           }
+        }
+
+        if (ended) {
+          lastSynthChordKeyRef.current = null;
+          currentTimeRef.current = 0;
+          setCurrentTime(0);
+          syncVisualPlayhead(0);
+          setIsPlaying(false);
+          notifyPlaybackTime(0, false, timestamp, true);
+          animFrameRef.current = requestAnimationFrame(loop);
+          return;
         }
 
         // Enforce A-B Section Loop cleanly at 60fps
@@ -636,11 +698,35 @@ export function AudioPlayerTimeline({
         // 60fps direct DOM update for strip scroll + playhead beam + waveform progress
         syncVisualPlayhead(nextTime);
 
-        // Commit React state at ~25fps for countdown / active chord UI without choking layout
-        if (timestamp - lastStateCommitRef.current >= 36) {
+        // Commit local React state at ~7Hz (>= 135ms) or immediately when active chord changes
+        const curChords = chordsRef.current;
+        let crossedChordBoundary = false;
+        if (curChords.length > 0) {
+          const prevIdx = lastUiChordIndexRef.current;
+          const prevSeg = prevIdx >= 0 ? curChords[prevIdx] : undefined;
+          if (
+            !prevSeg ||
+            nextTime < prevSeg.start_time ||
+            nextTime >= prevSeg.end_time
+          ) {
+            const nextIdx = findChordIndexAtTime(curChords, nextTime);
+            if (nextIdx !== prevIdx) {
+              lastUiChordIndexRef.current = nextIdx;
+              crossedChordBoundary = true;
+            }
+          }
+        }
+
+        if (
+          crossedChordBoundary ||
+          timestamp - lastStateCommitRef.current >= 135
+        ) {
           lastStateCommitRef.current = timestamp;
           setCurrentTime(nextTime);
         }
+
+        // Propagate playback time to StudioContext only at coarse >= 220ms intervals
+        notifyPlaybackTime(nextTime, true, timestamp);
       }
 
       animFrameRef.current = requestAnimationFrame(loop);
@@ -661,17 +747,25 @@ export function AudioPlayerTimeline({
     seekRequest,
     pauseRequest,
     syncVisualPlayhead,
+    notifyPlaybackTime,
   ]);
 
-  // Notify parent & optionally audition chords via guitarSynth
+  // Notify parent only when active chord truly changes & optionally audition chords via guitarSynth
   useEffect(() => {
-    onActiveChordChange?.(activeChord);
+    const chordKey = activeChord
+      ? `${activeChordIndex}:${activeChord.chord}:${activeChord.start_time}`
+      : null;
+
+    if (lastNotifiedChordKeyRef.current !== chordKey) {
+      lastNotifiedChordKeyRef.current = chordKey;
+      onActiveChordChangeRef.current?.(activeChord);
+    }
 
     if (pauseRequest && pauseRequest.seq !== lastHandledPauseSeqRef.current) {
       return;
     }
 
-    const chordKey = activeChord
+    const synthChordKey = activeChord
       ? `${activeChordIndex}:${activeSoundingChord}`
       : null;
 
@@ -679,9 +773,9 @@ export function AudioPlayerTimeline({
       isPlaying &&
       synthAuditionEnabled &&
       activeChord &&
-      chordKey !== lastSynthChordKeyRef.current
+      synthChordKey !== lastSynthChordKeyRef.current
     ) {
-      lastSynthChordKeyRef.current = chordKey;
+      lastSynthChordKeyRef.current = synthChordKey;
       guitarSynth.playChord(activeSoundingChord, 1.8);
     }
   }, [
@@ -690,7 +784,6 @@ export function AudioPlayerTimeline({
     activeSoundingChord,
     isPlaying,
     synthAuditionEnabled,
-    onActiveChordChange,
     pauseRequest,
   ]);
 
@@ -787,18 +880,20 @@ export function AudioPlayerTimeline({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [togglePlay]);
 
+  // Sync play/pause transitions to StudioContext only when isPlaying actually changes
   useEffect(() => {
     if (pauseRequest && pauseRequest.seq !== lastHandledPauseSeqRef.current) {
       return;
     }
-    if (
-      Math.abs(currentTime - lastNotifiedTimeRef.current) >= 0.05 ||
-      !isPlaying
-    ) {
-      lastNotifiedTimeRef.current = currentTime;
-      onPlaybackTimeChange?.(currentTime, isPlaying);
+    if (lastNotifiedPlayingRef.current !== isPlaying) {
+      notifyPlaybackTime(
+        currentTimeRef.current,
+        isPlaying,
+        performance.now(),
+        true
+      );
     }
-  }, [currentTime, isPlaying, onPlaybackTimeChange, pauseRequest]);
+  }, [isPlaying, pauseRequest, notifyPlaybackTime]);
 
   const seekTo = useCallback(
     (timestamp: number) => {
@@ -809,8 +904,14 @@ export function AudioPlayerTimeline({
       if (audioRef.current && audioUrl) {
         audioRef.current.currentTime = clampedTime;
       }
+      notifyPlaybackTime(
+        clampedTime,
+        isPlayingRef.current,
+        performance.now(),
+        true
+      );
     },
-    [totalDuration, audioUrl, syncVisualPlayhead]
+    [totalDuration, audioUrl, syncVisualPlayhead, notifyPlaybackTime]
   );
 
   const jumpTime = (delta: number) => seekTo(currentTimeRef.current + delta);
@@ -890,8 +991,6 @@ export function AudioPlayerTimeline({
   };
 
   const timelineTotalWidth = Math.max(640, totalDuration * pixelsPerSecond);
-  const progressPct =
-    totalDuration > 0 ? Math.min(100, (currentTime / totalDuration) * 100) : 0;
 
   const loopAPct =
     loopA !== null && totalDuration > 0 ? (loopA / totalDuration) * 100 : null;
@@ -907,10 +1006,12 @@ export function AudioPlayerTimeline({
           onLoadStart={() => setAudioErrorState(null)}
           onError={handleAudioError}
           onEnded={() => {
-            setIsPlaying(false);
+            lastSynthChordKeyRef.current = null;
             currentTimeRef.current = 0;
             setCurrentTime(0);
             syncVisualPlayhead(0);
+            setIsPlaying(false);
+            notifyPlaybackTime(0, false, performance.now(), true);
           }}
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
@@ -1523,8 +1624,7 @@ export function AudioPlayerTimeline({
           {/* 60fps Playhead Progress Overlay */}
           <div
             ref={waveformProgressRef}
-            className="absolute inset-y-0 left-0 bg-emerald-500/10 border-r-2 border-emerald-500 pointer-events-none z-20"
-            style={{ width: `${progressPct}%` }}
+            className="absolute inset-y-0 left-0 w-0 bg-emerald-500/10 border-r-2 border-emerald-500 pointer-events-none z-20"
           />
         </div>
       </div>
@@ -1722,9 +1822,6 @@ export function AudioPlayerTimeline({
                   className={`absolute inset-y-0 left-0 w-0.5 bg-emerald-500 z-30 pointer-events-none will-change-transform ${
                     followPlayhead ? "opacity-0" : "opacity-100"
                   }`}
-                  style={{
-                    transform: `translate3d(${currentTime * pixelsPerSecond}px, 0, 0)`,
-                  }}
                 >
                   <div className="w-2.5 h-2.5 -ml-1 -mt-1 bg-emerald-500 rounded-full ring-2 ring-surface" />
                 </div>
