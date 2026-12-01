@@ -22,6 +22,7 @@ import {
   Repeat,
   X,
   ArrowRight,
+  AlertCircle,
 } from "lucide-react";
 import { ChordData } from "../types";
 import {
@@ -34,6 +35,7 @@ import {
   simplifyChordToTriad,
   transposeChord,
 } from "../lib/chord-transposer";
+import { formatMediaErrorMessage } from "../lib/media-error";
 
 export interface AudioPlayerTimelineProps {
   chords: ChordData[];
@@ -201,7 +203,7 @@ export function AudioPlayerTimeline({
   const currentTimeRef = useRef<number>(0);
   const lastSynthChordKeyRef = useRef<string | null>(null);
   const lastHandledSeekSeqRef = useRef<number>(0);
-  const lastHandledPauseSeqRef = useRef<number>(0);
+  const lastHandledPauseSeqRef = useRef<number>(pauseRequest?.seq ?? 0);
   const lastNotifiedTimeRef = useRef<number>(-1);
   const lastStateCommitRef = useRef<number>(0);
 
@@ -233,18 +235,34 @@ export function AudioPlayerTimeline({
     guitarSynth?.setGuitarVolume?.(synthAuditionEnabled ? guitarVolume : 0);
   }, [guitarVolume, synthAuditionEnabled]);
 
-  const audioUrl = useMemo(() => {
-    if (!audioFile) return null;
-    return URL.createObjectURL(audioFile);
-  }, [audioFile]);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioErrorState, setAudioErrorState] = useState<{
+    file: File | null;
+    message: string;
+  } | null>(null);
+  const audioError =
+    audioErrorState && audioErrorState.file === audioFile
+      ? audioErrorState.message
+      : null;
 
   useEffect(() => {
-    return () => {
-      if (audioUrl) {
-        URL.revokeObjectURL(audioUrl);
+    if (!audioFile) {
+      queueMicrotask(() => setAudioUrl(null));
+      return;
+    }
+    let active = true;
+    const url = URL.createObjectURL(audioFile);
+    queueMicrotask(() => {
+      if (active) {
+        setAudioUrl(url);
       }
+    });
+    return () => {
+      active = false;
+      URL.revokeObjectURL(url);
+      setAudioUrl(null);
     };
-  }, [audioUrl]);
+  }, [audioFile]);
 
   // Locally decode audioFile via Web Audio API when backend waveform_peaks are unavailable
   useEffect(() => {
@@ -680,6 +698,7 @@ export function AudioPlayerTimeline({
   const safePlay = useCallback(async () => {
     if (!audioRef.current || !audioUrl) return;
     try {
+      setAudioErrorState(null);
       setIsPlaying(true);
       const promise = audioRef.current.play();
       playPromiseRef.current = promise;
@@ -689,11 +708,27 @@ export function AudioPlayerTimeline({
         return;
       }
       console.warn("Audio playback error:", err);
+      const detail =
+        err instanceof Error && err.message
+          ? `Gagal memutar audio: ${err.message}`
+          : "Gagal memulai pemutaran audio.";
+      setAudioErrorState({ file: audioFile, message: detail });
       setIsPlaying(false);
     } finally {
       playPromiseRef.current = null;
     }
-  }, [audioUrl]);
+  }, [audioFile, audioUrl]);
+
+  const handleAudioError = useCallback(
+    (e: React.SyntheticEvent<HTMLAudioElement>) => {
+      const mediaError = e.currentTarget.error;
+      const detail = formatMediaErrorMessage(mediaError);
+      console.error("AudioPlayerTimeline playback/decode error:", mediaError ?? e);
+      setIsPlaying(false);
+      setAudioErrorState({ file: audioFile, message: detail });
+    },
+    [audioFile]
+  );
 
   const safePause = useCallback(async () => {
     lastSynthChordKeyRef.current = null;
@@ -869,6 +904,8 @@ export function AudioPlayerTimeline({
         <audio
           ref={audioRef}
           src={audioUrl}
+          onLoadStart={() => setAudioErrorState(null)}
+          onError={handleAudioError}
           onEnded={() => {
             setIsPlaying(false);
             currentTimeRef.current = 0;
@@ -878,6 +915,17 @@ export function AudioPlayerTimeline({
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
         />
+      )}
+
+      {audioError && (
+        <div
+          role="alert"
+          data-testid="audio-playback-error"
+          className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+          <span>{audioError}</span>
+        </div>
       )}
 
       {/* 1. Hero Active Chord + Next Chord 4-Beat Countdown */}

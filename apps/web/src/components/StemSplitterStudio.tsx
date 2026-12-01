@@ -19,6 +19,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { formatMediaErrorMessage } from "../lib/media-error";
 
 export interface StemTrack {
   id: "guitar" | "vocals" | "drums" | "bass" | "piano" | "other";
@@ -119,7 +120,7 @@ interface SeparationResult {
 }
 
 interface StemSplitterStudioProps {
-  initialFile?: File | null;
+  transcribeFile?: File | null;
   onSendToTabReader?: (title: string) => void;
 }
 
@@ -174,11 +175,10 @@ function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
 }
 
 export function StemSplitterStudio({
-  initialFile,
+  transcribeFile,
   onSendToTabReader,
 }: StemSplitterStudioProps) {
-  const [localFile, setSelectedFile] = useState<File | null>(null);
-  const selectedFile = localFile ?? initialFile ?? null;
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processProgress, setProcessProgress] = useState(0);
   const [isExportingWav, setIsExportingWav] = useState<string | null>(null);
@@ -222,20 +222,35 @@ export function StemSplitterStudio({
   const playbackStartTimeRef = useRef<number>(0);
   const playbackOffsetRef = useRef<number>(0);
 
-  // Generate object URL for selectedFile
-  const audioUrl = useMemo(() => {
-    if (!selectedFile) return null;
-    return URL.createObjectURL(selectedFile);
-  }, [selectedFile]);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioErrorState, setAudioErrorState] = useState<{
+    file: File | null;
+    message: string;
+  } | null>(null);
+  const audioError =
+    audioErrorState && audioErrorState.file === selectedFile
+      ? audioErrorState.message
+      : null;
 
-  // Clean up object URL when file changes or unmounts
+  // Manage object URL lifecycle safely under React StrictMode
   useEffect(() => {
-    return () => {
-      if (audioUrl) {
-        URL.revokeObjectURL(audioUrl);
+    if (!selectedFile) {
+      queueMicrotask(() => setAudioUrl(null));
+      return;
+    }
+    let active = true;
+    const url = URL.createObjectURL(selectedFile);
+    queueMicrotask(() => {
+      if (active) {
+        setAudioUrl(url);
       }
+    });
+    return () => {
+      active = false;
+      URL.revokeObjectURL(url);
+      setAudioUrl(null);
     };
-  }, [audioUrl]);
+  }, [selectedFile]);
 
   // Check if any track is soloed or muted
   const hasActiveSolo = useMemo(() => stems.some((s) => s.isSolo), [stems]);
@@ -739,7 +754,7 @@ export function StemSplitterStudio({
     }
 
     // Instant DSP preview with native <audio>
-    if (!audioRef.current) return;
+    if (!audioRef.current || !audioUrl) return;
     if (!sourceNodeRef.current) {
       initWebAudioRouting();
     }
@@ -756,14 +771,32 @@ export function StemSplitterStudio({
       setIsPlaying(false);
     } else {
       try {
+        setAudioErrorState(null);
         await audioRef.current.play();
         setIsPlaying(true);
       } catch (err: unknown) {
         if (err instanceof Error && err.name === "AbortError") return;
         console.warn("Audio play prevented:", err);
+        const detail =
+          err instanceof Error && err.message
+            ? `Gagal memutar audio: ${err.message}`
+            : "Gagal memulai pemutaran audio.";
+        setAudioErrorState({ file: selectedFile, message: detail });
+        setIsPlaying(false);
       }
     }
   };
+
+  const handleAudioError = useCallback(
+    (e: React.SyntheticEvent<HTMLAudioElement>) => {
+      const mediaError = e.currentTarget.error;
+      const detail = formatMediaErrorMessage(mediaError);
+      console.error("StemSplitterStudio playback/decode error:", mediaError ?? e);
+      setIsPlaying(false);
+      setAudioErrorState({ file: selectedFile, message: detail });
+    },
+    [selectedFile]
+  );
 
   // Seek on audio scrubber (both Neural & DSP)
   const seekToTime = (rawTime: number) => {
@@ -1253,29 +1286,29 @@ export function StemSplitterStudio({
   return (
     <div className="w-full space-y-4">
       {/* Hidden native audio element playing the real uploaded file */}
-      {audioUrl && (
-        <audio
-          ref={audioRef}
-          src={audioUrl}
-          preload="auto"
-          onTimeUpdate={() => {
-            if (audioRef.current) {
-              setCurrentTime(audioRef.current.currentTime);
-            }
-          }}
-          onDurationChange={() => {
-            if (audioRef.current && !isNaN(audioRef.current.duration)) {
-              setDuration(audioRef.current.duration);
-            }
-          }}
-          onEnded={() => {
-            setIsPlaying(false);
-            setCurrentTime(0);
-          }}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-        />
-      )}
+      <audio
+        ref={audioRef}
+        src={audioUrl ?? undefined}
+        preload="auto"
+        onLoadStart={() => setAudioErrorState(null)}
+        onError={handleAudioError}
+        onTimeUpdate={() => {
+          if (audioRef.current) {
+            setCurrentTime(audioRef.current.currentTime);
+          }
+        }}
+        onDurationChange={() => {
+          if (audioRef.current && !isNaN(audioRef.current.duration)) {
+            setDuration(audioRef.current.duration);
+          }
+        }}
+        onEnded={() => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        }}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+      />
 
       {/* 1. Studio Header & Engine Controls */}
       <div className="studio-card rounded-xl p-4 sm:p-5">
@@ -1411,6 +1444,21 @@ export function StemSplitterStudio({
               <FileAudio className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{selectedFile ? "Replace Track" : "Upload Audio"}</span>
             </button>
+
+            {transcribeFile && selectedFile !== transcribeFile && (
+              <button
+                type="button"
+                data-testid="load-from-transcribe-btn"
+                onClick={() => handleFileUpload(transcribeFile)}
+                title={`Muat audio dari AI Transcribe (${transcribeFile.name})`}
+                className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 px-2.5 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors active:scale-[0.98] cursor-pointer max-w-full"
+              >
+                <Music2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-[240px]">
+                  Muat audio dari AI Transcribe ({transcribeFile.name})
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1662,6 +1710,17 @@ export function StemSplitterStudio({
             </button>
           </div>
         </div>
+
+        {audioError && (
+          <div
+            role="alert"
+            data-testid="splitter-audio-error"
+            className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2"
+          >
+            <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+            <span>{audioError}</span>
+          </div>
+        )}
 
         {/* Scrubber */}
         <div

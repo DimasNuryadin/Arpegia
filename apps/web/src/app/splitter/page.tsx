@@ -12,7 +12,7 @@ export default function SplitterPage() {
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
       <StemSplitterStudio
-        initialFile={uploadedFile}
+        transcribeFile={uploadedFile}
         onSendToTabReader={(title) => {
           setStatusNotice(`Ready to transcribe isolated guitar stem: "${title}"`);
           router.push("/tab-score");
