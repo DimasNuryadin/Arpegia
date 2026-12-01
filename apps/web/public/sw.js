@@ -1,4 +1,4 @@
-const CACHE_NAME = "arpegia-pwa-v2";
+const CACHE_NAME = "arpegia-pwa-v3";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",
