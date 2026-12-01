@@ -9,6 +9,7 @@ import React, {
   ReactNode,
 } from "react";
 import {
+  AnalysisMode,
   AnalysisResponse,
   ArrangementRequest,
   ArrangementVariation,
@@ -75,6 +76,7 @@ interface StudioContextType {
   setUploadState: React.Dispatch<React.SetStateAction<UploadProgressState>>;
   showUploadZone: boolean;
   setShowUploadZone: React.Dispatch<React.SetStateAction<boolean>>;
+  analysisMode: AnalysisMode;
 
   // Engine Configuration & Theme
   mockMode: boolean;
@@ -84,7 +86,10 @@ interface StudioContextType {
   toggleTheme: () => void;
 
   // Actions
-  handleFileSelected: (file: File) => Promise<void>;
+  handleFileSelected: (file: File, mode?: AnalysisMode) => Promise<void>;
+  handleRetryAnalysis: () => Promise<void>;
+  handleExtractFullTab: () => Promise<void>;
+  handleOpenDemoMode: () => Promise<void>;
   handleSimulatePipeline: () => Promise<void>;
   handleUpdateTablature: (payload: TablatureUpdateRequest) => Promise<void>;
   handleGenerateArrangement: (request: ArrangementRequest) => Promise<void>;
@@ -148,7 +153,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     progress: 0,
     stage: "idle",
   });
-  const [showUploadZone, setShowUploadZone] = useState<boolean>(false);
+  // Show the upload zone directly when no file has been uploaded yet
+  const [showUploadZone, setShowUploadZone] = useState<boolean>(true);
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>("fast_chords");
+  const [lastAttemptedFile, setLastAttemptedFile] = useState<File | null>(null);
 
   // Resolve currently active arrangement variation and tablature data
   const activeArrangement = useMemo(() => {
@@ -179,23 +187,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return sum / analysisData.chords.length;
   }, [analysisData.chords]);
 
-  // Handle file selection and analysis (POST /api/v1/analyze?async_mode=true)
+  // Handle file selection and analysis (POST /api/v1/analyze?async_mode=true&mode=fast_chords|full)
   const handleFileSelected = useCallback(
-    async (file: File) => {
+    async (file: File, mode: AnalysisMode = "fast_chords") => {
       setUploadedFile(file);
+      setLastAttemptedFile(file);
+      setAnalysisMode(mode);
       setShowUploadZone(false);
+      setStatusNotice(null);
       setUploadState({
         isUploading: true,
         progress: 0,
         stage: "uploading",
-        errorMessage: `Uploading "${file.name}" to neural backend...`,
+        errorMessage:
+          mode === "fast_chords"
+            ? `Mengunggah "${file.name}" ke Chord AI (Fast Mode)...`
+            : `Mengunggah "${file.name}" untuk ekstraksi tab lengkap (Full Mode)...`,
         transport: mockMode ? "mock" : "websocket",
         currentEvent: null,
       });
 
       try {
         const response = await api.analyzeAudio(file, {
-          mockMode: mockMode,
+          mockMode,
+          mode,
           onProgress: (percent, stageText, event) => {
             setUploadState((prev) => ({
               ...prev,
@@ -223,25 +238,37 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         });
 
         // Brief delay for the user to perceive completion
-        await new Promise((resolve) => setTimeout(resolve, 350));
+        await new Promise((resolve) => setTimeout(resolve, 250));
 
         setAnalysisData(response);
         setActiveArrangementId(null);
-        if (response.chords && response.chords.length > 0) {
-          setActiveChord(response.chords[0]);
-          setSelectedVoicingChord(response.chords[0].chord);
+        const firstPlayableChord =
+          response.chords.find((c) => c.chord && c.chord !== "N") ||
+          response.chords[0] ||
+          null;
+        if (firstPlayableChord) {
+          setActiveChord(firstPlayableChord);
+          setSelectedVoicingChord(firstPlayableChord.chord);
         }
         setUploadState((prev) => ({
           ...prev,
           isUploading: false,
           progress: 100,
           stage: "completed",
+          errorMessage: undefined,
         }));
+        const modeLabel =
+          (response.analysis_mode ?? mode) === "full"
+            ? "Full Mode"
+            : "Fast Chords";
         setStatusNotice(
-          `AI Pipeline Complete: Transcribed "${file.name}" (${response.chords.length} chords, ${response.tablature.measures.length} measures)`
+          `${modeLabel} selesai: "${file.name}" (${response.chords.length} chord, ${response.metadata.bpm} BPM, ${response.metadata.key})`
         );
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Analysis failed";
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Gagal menganalisis audio. Periksa server backend lalu coba lagi.";
         setUploadState((prev) => ({
           ...prev,
           isUploading: false,
@@ -249,21 +276,129 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           stage: "error",
           errorMessage: msg,
         }));
-        setStatusNotice(`Analysis error: ${msg}`);
+        setStatusNotice(null);
       }
     },
     [mockMode]
   );
 
-  // 1-Click Simulation of the 5-Stage AI Pipeline Tracker
+  // 1-Click Demo Simulation (explicitly uses mockMode: true, NEVER sends a fake text file to live backend)
+  const runDemoSimulation = useCallback(
+    async (mode: AnalysisMode = "fast_chords") => {
+      const sampleFile = new File(
+        ["demo"],
+        "neo_soul_groove_g_major.mp3",
+        { type: "audio/mpeg" }
+      );
+      setUploadedFile(null);
+      setAnalysisMode(mode);
+      setShowUploadZone(false);
+      setStatusNotice(null);
+      setUploadState({
+        isUploading: true,
+        progress: 0,
+        stage: "uploading",
+        errorMessage: "Memuat Demo Mode Studio (simulasi Chord AI)...",
+        transport: "mock",
+        currentEvent: null,
+      });
+
+      try {
+        const response = await api.analyzeAudio(sampleFile, {
+          mockMode: true,
+          mode,
+          onProgress: (percent, stageText, event) => {
+            setUploadState((prev) => ({
+              ...prev,
+              progress: percent,
+              stage: percent < 100 ? "analyzing" : "completed",
+              errorMessage: stageText,
+              currentEvent: event ?? prev.currentEvent,
+            }));
+          },
+          onProgressEvent: (event) => {
+            setUploadState((prev) => ({
+              ...prev,
+              progress: event.overall_percent,
+              stage: event.status === "completed" ? "completed" : "analyzing",
+              errorMessage: event.message,
+              currentEvent: event,
+            }));
+          },
+          onTransportChange: (transport) => {
+            setUploadState((prev) => ({
+              ...prev,
+              transport,
+            }));
+          },
+        });
+
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        setAnalysisData(response);
+        setActiveArrangementId(null);
+        const firstPlayableChord =
+          response.chords.find((c) => c.chord && c.chord !== "N") ||
+          response.chords[0] ||
+          null;
+        if (firstPlayableChord) {
+          setActiveChord(firstPlayableChord);
+          setSelectedVoicingChord(firstPlayableChord.chord);
+        }
+        setUploadState((prev) => ({
+          ...prev,
+          isUploading: false,
+          progress: 100,
+          stage: "completed",
+          errorMessage: undefined,
+        }));
+        setStatusNotice(
+          `Demo Mode aktif: "${response.metadata.filename}" (${response.chords.length} chord, ${response.metadata.bpm} BPM)`
+        );
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Demo simulation failed";
+        setUploadState((prev) => ({
+          ...prev,
+          isUploading: false,
+          progress: 0,
+          stage: "error",
+          errorMessage: msg,
+        }));
+      }
+    },
+    []
+  );
+
   const handleSimulatePipeline = useCallback(async () => {
-    const mockFile = new File(
-      ["simulated guitar audio stream"],
-      "fingerstyle_arrangement_demo.mp3",
-      { type: "audio/mpeg" }
-    );
-    await handleFileSelected(mockFile);
-  }, [handleFileSelected]);
+    await runDemoSimulation("fast_chords");
+  }, [runDemoSimulation]);
+
+  const handleOpenDemoMode = useCallback(async () => {
+    setMockMode(true);
+    await runDemoSimulation("fast_chords");
+  }, [runDemoSimulation]);
+
+  const handleRetryAnalysis = useCallback(async () => {
+    const targetFile = lastAttemptedFile || uploadedFile;
+    if (!targetFile) {
+      setShowUploadZone(true);
+      setUploadState({
+        isUploading: false,
+        progress: 0,
+        stage: "idle",
+      });
+      return;
+    }
+    await handleFileSelected(targetFile, analysisMode);
+  }, [lastAttemptedFile, uploadedFile, analysisMode, handleFileSelected]);
+
+  const handleExtractFullTab = useCallback(async () => {
+    const targetFile = uploadedFile || lastAttemptedFile;
+    if (targetFile) {
+      await handleFileSelected(targetFile, "full");
+    } else {
+      await runDemoSimulation("full");
+    }
+  }, [uploadedFile, lastAttemptedFile, handleFileSelected, runDemoSimulation]);
 
   // Handle Interactive Tablature Edit
   const handleUpdateTablature = useCallback(
@@ -384,6 +519,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const preset = PRESET_TRACKS[presetKey] || MOCK_ANALYSIS_RESPONSE;
     setUploadedFile(null);
     setShowUploadZone(false);
+    setUploadState({
+      isUploading: false,
+      progress: 0,
+      stage: "idle",
+    });
     setAnalysisData(preset);
     setActiveArrangementId(null);
     if (preset.chords.length > 0) {
@@ -448,6 +588,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setUploadState,
     showUploadZone,
     setShowUploadZone,
+    analysisMode,
     tabScoreSession,
     setTabScoreSession,
     mockMode,
@@ -456,6 +597,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setTheme,
     toggleTheme,
     handleFileSelected,
+    handleRetryAnalysis,
+    handleExtractFullTab,
+    handleOpenDemoMode,
     handleSimulatePipeline,
     handleUpdateTablature,
     handleGenerateArrangement,

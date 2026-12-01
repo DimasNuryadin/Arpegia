@@ -490,7 +490,7 @@ describe("smplr Soundfont calibration & natural velocity dynamics", () => {
       base_fret: 1,
     });
     assert.equal(startedEvents.length, 5);
-    assert.equal(stoppedTimes.length, 10); // 6 from Em + 4 from G
+    assert.equal(stoppedTimes.length, 12); // 6 from Em + 6 from G (resolveDynamicChordDiagram [3,2,0,0,0,3])
     for (const ev of startedEvents) {
       const vel = Number(ev.velocity);
       assert.ok(
@@ -611,12 +611,12 @@ describe("Fallback physical synth calibration, soft-release & polyphony manageme
 
     const firstChordReleaseGain = mockCtx.gains[mockCtx.gains.length - 1 - 4 * 5]; // releaseGain of first voice (started at t=1.0)
 
-    // 2. Advance slightly to t=1.25 and strum G (4 voices)
+    // 2. Advance slightly to t=1.25 and strum G (6 voices from resolveDynamicChordDiagram [3,2,0,0,0,3])
     mockCtx.currentTime = 1.25;
     engine.playChord("G", 2.0);
 
-    // Previous 6 chord voices faded out; only 4 new chord voices remain active
-    assert.equal(engine.getActiveVoiceCount(), 4);
+    // Previous 6 chord voices faded out; only 6 new chord voices remain active
+    assert.equal(engine.getActiveVoiceCount(), 6);
     const rampCall = firstChordReleaseGain.gain.calls.find(
       (c) => c.method === "linearRampToValueAtTime"
     );

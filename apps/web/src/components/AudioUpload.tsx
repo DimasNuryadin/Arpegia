@@ -23,12 +23,21 @@ interface AudioUploadProps {
 }
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = [".mp3", ".wav"];
+const ALLOWED_EXTENSIONS = [".mp3", ".wav", ".flac", ".m4a", ".ogg"];
 const ALLOWED_MIME_TYPES = [
   "audio/mpeg",
   "audio/mp3",
   "audio/wav",
   "audio/x-wav",
+  "audio/wave",
+  "audio/flac",
+  "audio/x-flac",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/m4a",
+  "audio/aac",
+  "audio/ogg",
+  "application/ogg",
 ];
 
 export function AudioUpload({
@@ -75,7 +84,7 @@ export function AudioUpload({
 
     if (!hasValidExt && !hasValidMime) {
       setValidationError(
-        `Unsupported format: "${file.name}". Upload an .mp3 or .wav file.`
+        `Format tidak didukung: "${file.name}". Unggah file .mp3, .wav, .flac, .m4a, atau .ogg.`
       );
       return false;
     }
@@ -136,7 +145,7 @@ export function AudioUpload({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".mp3,.wav,audio/mpeg,audio/wav"
+        accept=".mp3,.wav,.flac,.m4a,.ogg,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/x-m4a,audio/ogg"
         onChange={handleFileInput}
         className="hidden"
       />
@@ -144,7 +153,7 @@ export function AudioUpload({
       <div
         role="button"
         tabIndex={0}
-        aria-label="Upload guitar audio file (.mp3 or .wav)"
+        aria-label="Upload guitar audio file (.mp3, .wav, .flac, .m4a, or .ogg)"
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -226,12 +235,24 @@ export function AudioUpload({
                 Supports{" "}
                 <span className="font-mono font-medium text-ink-primary">
                   .mp3
-                </span>{" "}
-                and{" "}
+                </span>
+                ,{" "}
                 <span className="font-mono font-medium text-ink-primary">
                   .wav
+                </span>
+                ,{" "}
+                <span className="font-mono font-medium text-ink-primary">
+                  .flac
+                </span>
+                ,{" "}
+                <span className="font-mono font-medium text-ink-primary">
+                  .m4a
+                </span>
+                , and{" "}
+                <span className="font-mono font-medium text-ink-primary">
+                  .ogg
                 </span>{" "}
-                up to 50&nbsp;MB. Works with solo guitar or full mixes.
+                up to 50&nbsp;MB. Fast Chord AI mode runs in seconds.
               </p>
               <div className="pt-2.5 flex flex-wrap items-center justify-center gap-2">
                 <span className="inline-flex items-center min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-ink-primary text-canvas">

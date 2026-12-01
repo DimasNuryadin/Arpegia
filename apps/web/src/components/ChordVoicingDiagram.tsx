@@ -34,9 +34,20 @@ export function ChordVoicingDiagram({
   compact = false,
   onSelectChord,
 }: ChordVoicingDiagramProps) {
+  const isNoChord =
+    !selectedChordName || selectedChordName.trim().toUpperCase() === "N";
+
   const currentDiagram = useMemo(() => {
+    if (isNoChord) {
+      return {
+        chord: "N",
+        frets: [-1, -1, -1, -1, -1, -1],
+        fingers: [0, 0, 0, 0, 0, 0],
+        base_fret: 1,
+      };
+    }
     return resolveChordDiagram(selectedChordName || "G", chordDiagrams);
-  }, [selectedChordName, chordDiagrams]);
+  }, [selectedChordName, chordDiagrams, isNoChord]);
 
   const displayBaseFret = useMemo(() => {
     const positiveFrets = currentDiagram.frets.filter((f) => f > 0);
@@ -59,6 +70,7 @@ export function ChordVoicingDiagram({
   }, [currentDiagram, tuning, capo]);
 
   const handleStrumCurrent = () => {
+    if (isNoChord) return;
     guitarSynth.playChordDiagram(currentDiagram, tuning, capo, 1.8);
   };
 
