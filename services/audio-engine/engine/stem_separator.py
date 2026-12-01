@@ -1,6 +1,10 @@
-"""Demucs 4-stem source separation engine for Arpegia audio processing pipeline."""
+"""Demucs stem source separation engine for Arpegia audio processing pipeline.
 
-from typing import Dict, Any, Optional
+Prefers an in-process cached HTDemucs model (reusing `apps/api/app/services/stem_service.py`
+when running inside the API process) before falling back to CLI subprocess execution.
+"""
+
+from typing import Dict, Any, Optional, Tuple
 import os
 import sys
 import shutil
@@ -11,20 +15,21 @@ import numpy as np
 import librosa
 import soundfile as sf
 
+from .audio_processor import AudioProcessor
+
 
 class DemucsStemSeparator:
-    """Demucs 4-stem source separation runner with graceful runtime fallback.
+    """Demucs source separation runner with in-process cached model preference and graceful fallback.
 
-    Extracts vocals, drums, bass, and other (guitar) stems.
-    Generates a weighted harmonic mix (65% other + 35% bass) for Key and Chord detection,
-    and isolates other.wav (guitar_stem) for guitar tablature transcription.
+    Extracts guitar/other and bass stems and builds a weighted harmonic mix for Key & Chord detection.
     """
 
     _created_temp_dirs: set[str] = set()
+    _cached_models: Dict[str, Any] = {}
 
-    def __init__(self, model_name: str = "htdemucs", device: str = "cpu"):
+    def __init__(self, model_name: str = "htdemucs", device: Optional[str] = None):
         self.model_name = model_name
-        self.device = device
+        self.device = device or "cpu"
 
     @classmethod
     def is_available(cls) -> bool:
@@ -37,17 +42,118 @@ class DemucsStemSeparator:
         has_module = importlib.util.find_spec("demucs") is not None
         return has_binary or has_module
 
-    def separate(self, audio_path: str) -> Dict[str, Any]:
-        """Separate audio into 4 stems using Demucs or cleanly fall back to original audio.
+    def _get_in_process_model(self) -> Tuple[Any, str]:
+        """Return a cached in-process HTDemucs model, reusing app.services.stem_service when available."""
+        import torch
 
-        Returns:
-            Dict containing:
-                guitar_stem (str): Path to isolated other.wav (or original audio on fallback)
-                harmonic_mix (str): Path to 65% other + 35% bass mix (or original audio on fallback)
-                bass_stem (str): Path to bass.wav (or original audio on fallback)
-                stem_dir (Optional[str]): Path to temporary stem directory to clean up
-                is_separated (bool): True if separation succeeded, False if fallback was used
-        """
+        # 1. Reuse cached singleton from apps/api stem_service if already loaded or importable
+        try:
+            stem_mod = sys.modules.get("app.services.stem_service")
+            if stem_mod is None and importlib.util.find_spec("app.services.stem_service") is not None:
+                import app.services.stem_service as stem_mod  # type: ignore
+            if stem_mod is not None and hasattr(stem_mod, "stem_service"):
+                svc = stem_mod.stem_service
+                model = svc.get_model()
+                return model, str(getattr(svc, "device", self.device))
+        except Exception:
+            pass
+
+        # 2. Fallback to class-level cached model
+        import demucs.pretrained
+
+        device = "cuda" if torch.cuda.is_available() else self.device
+        cache_key = f"{self.model_name}:{device}"
+        if cache_key not in self._cached_models:
+            model = demucs.pretrained.get_model(self.model_name)
+            model.to(device)
+            model.eval()
+            self._cached_models[cache_key] = model
+        return self._cached_models[cache_key], device
+
+    def _separate_in_process(self, audio_path: str, temp_dir: str) -> Optional[Dict[str, Any]]:
+        """Run HTDemucs in-process using cached weights (no cold subprocess spawn)."""
+        import torch
+        from demucs.apply import apply_model
+
+        model, device = self._get_in_process_model()
+        processor = AudioProcessor(sample_rate=int(model.samplerate))
+        y, sr = processor.load_audio(audio_path, target_sr=int(model.samplerate), mono=False)
+
+        if y.ndim == 1:
+            wav = torch.from_numpy(np.stack([y, y], axis=0)).float()
+        elif y.shape[0] == 1:
+            wav = torch.from_numpy(np.repeat(y, 2, axis=0)).float()
+        else:
+            wav = torch.from_numpy(y[:2]).float()
+
+        ref = wav.mean(0)
+        ref_std = ref.std() + 1e-8
+        wav_norm = (wav - ref.mean()) / ref_std
+
+        with torch.no_grad():
+            sources = apply_model(
+                model,
+                wav_norm[None].to(device),
+                device=device,
+                shifts=0,
+                split=True,
+                overlap=0.25,
+                progress=False,
+            )
+
+        sources = (sources * ref_std + ref.mean())[0].cpu().numpy()  # (n_sources, 2, samples)
+        source_names = list(getattr(model, "sources", []))
+
+        def _mono_stem(name: str) -> Optional[np.ndarray]:
+            if name not in source_names:
+                return None
+            idx = source_names.index(name)
+            return np.mean(sources[idx], axis=0).astype(np.float32)
+
+        guitar_arr = _mono_stem("guitar")
+        other_arr = _mono_stem("other")
+        piano_arr = _mono_stem("piano")
+        bass_arr = _mono_stem("bass")
+
+        primary_guitar = guitar_arr if guitar_arr is not None else other_arr
+        if primary_guitar is None:
+            return None
+
+        guitar_path = os.path.join(temp_dir, "other.wav")
+        sf.write(guitar_path, primary_guitar, sr, subtype="PCM_16")
+
+        if bass_arr is not None:
+            bass_path = os.path.join(temp_dir, "bass.wav")
+            sf.write(bass_path, bass_arr, sr, subtype="PCM_16")
+        else:
+            bass_path = audio_path
+
+        # Build weighted harmonic mix (guitar + piano + other + bass, excluding drums/vocals)
+        harm_parts = []
+        for arr, w in [(guitar_arr, 0.45), (piano_arr, 0.25), (other_arr, 0.25), (bass_arr, 0.35)]:
+            if arr is not None:
+                harm_parts.append(arr * w)
+        if harm_parts:
+            min_len = min(len(p) for p in harm_parts)
+            y_harm = sum(p[:min_len] for p in harm_parts)
+            peak = float(np.max(np.abs(y_harm))) if len(y_harm) > 0 else 0.0
+            if peak > 1.0:
+                y_harm = y_harm / peak
+            harmonic_path = os.path.join(temp_dir, "harmonic_mix.wav")
+            sf.write(harmonic_path, y_harm, sr, subtype="PCM_16")
+        else:
+            harmonic_path = guitar_path
+
+        return {
+            "guitar_stem": guitar_path,
+            "harmonic_mix": harmonic_path,
+            "bass_stem": bass_path,
+            "stem_dir": temp_dir,
+            "is_separated": True,
+        }
+
+    def separate(self, audio_path: str) -> Dict[str, Any]:
+        """Separate audio into stems using cached in-process HTDemucs (with CLI fallback)."""
         fallback: Dict[str, Any] = {
             "guitar_stem": audio_path,
             "harmonic_mix": audio_path,
@@ -65,8 +171,16 @@ class DemucsStemSeparator:
         temp_dir = tempfile.mkdtemp(prefix="arpegia_demucs_")
         self._created_temp_dirs.add(temp_dir)
 
+        # 1. Prefer in-process cached HTDemucs model (avoids cold subprocess spawn & supports .m4a via AudioProcessor)
         try:
-            # Build CLI invocation (prefer CLI executable, fallback to module execution)
+            in_proc = self._separate_in_process(audio_path, temp_dir)
+            if in_proc is not None:
+                return in_proc
+        except Exception:
+            pass
+
+        # 2. Fallback to CLI subprocess if in-process execution failed
+        try:
             if shutil.which("demucs"):
                 cmd = [
                     "demucs",
@@ -92,7 +206,7 @@ class DemucsStemSeparator:
                     audio_path,
                 ]
 
-            result = subprocess.run(
+            subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
@@ -100,7 +214,6 @@ class DemucsStemSeparator:
                 timeout=60,
             )
 
-            # Discover stem files inside temp_dir
             other_path: Optional[str] = None
             bass_path: Optional[str] = None
 
@@ -117,10 +230,9 @@ class DemucsStemSeparator:
                 shutil.rmtree(temp_dir, ignore_errors=True)
                 return fallback
 
-            # Create weighted harmonic mix: 65% other (guitar/keys) + 35% bass
             if bass_path and os.path.exists(bass_path):
                 y_other, sr_other = librosa.load(other_path, sr=None, mono=True)
-                y_bass, sr_bass = librosa.load(bass_path, sr=sr_other, mono=True)
+                y_bass, _ = librosa.load(bass_path, sr=sr_other, mono=True)
 
                 min_len = min(len(y_other), len(y_bass))
                 if min_len > 0:

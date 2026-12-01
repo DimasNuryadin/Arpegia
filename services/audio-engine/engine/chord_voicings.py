@@ -126,6 +126,22 @@ class ChordVoicingGenerator:
         "Bsus2": {"frets": [-1, 2, 4, 4, 2, 2], "fingers": [0, 1, 3, 4, 1, 1], "base_fret": 2},
         "B5": {"frets": [-1, 2, 4, 4, -1, -1], "fingers": [0, 1, 3, 4, 0, 0], "base_fret": 2},
 
+        # --- Common Diminished, Half-Diminished & Augmented Shapes ---
+        "Bdim": {"frets": [-1, 2, 3, 4, 3, -1], "fingers": [0, 1, 2, 4, 3, 0], "base_fret": 1},
+        "Bdim7": {"frets": [-1, 2, 3, 1, 3, -1], "fingers": [0, 2, 3, 1, 4, 0], "base_fret": 1},
+        "Bm7b5": {"frets": [-1, 2, 3, 2, 3, -1], "fingers": [0, 1, 3, 2, 4, 0], "base_fret": 1},
+        "Cdim": {"frets": [-1, 3, 4, 5, 4, -1], "fingers": [0, 1, 2, 4, 3, 0], "base_fret": 3},
+        "Cdim7": {"frets": [-1, 3, 4, 2, 4, -1], "fingers": [0, 2, 3, 1, 4, 0], "base_fret": 2},
+        "Caug": {"frets": [-1, 3, 2, 1, 1, 0], "fingers": [0, 4, 3, 1, 2, 0], "base_fret": 1},
+        "Ddim": {"frets": [-1, -1, 0, 1, 3, 1], "fingers": [0, 0, 0, 1, 3, 2], "base_fret": 1},
+        "Ddim7": {"frets": [-1, -1, 0, 1, 0, 1], "fingers": [0, 0, 0, 1, 0, 2], "base_fret": 1},
+        "Daug": {"frets": [-1, -1, 0, 3, 3, 2], "fingers": [0, 0, 0, 2, 3, 1], "base_fret": 1},
+        "Edim": {"frets": [0, 1, 2, 0, 2, 0], "fingers": [0, 1, 2, 0, 3, 0], "base_fret": 1},
+        "Eaug": {"frets": [0, 3, 2, 1, 1, 0], "fingers": [0, 4, 3, 1, 2, 0], "base_fret": 1},
+        "F#m7b5": {"frets": [2, -1, 2, 2, 1, -1], "fingers": [2, 0, 3, 4, 1, 0], "base_fret": 1},
+        "Gaug": {"frets": [3, 2, 1, 0, 0, 3], "fingers": [3, 2, 1, 0, 0, 4], "base_fret": 1},
+        "Aaug": {"frets": [-1, 0, 3, 2, 2, 1], "fingers": [0, 0, 4, 2, 3, 1], "base_fret": 1},
+
         # --- Common Slash Chords ---
         "C/E": {"frets": [0, 3, 2, 0, 1, 0], "fingers": [0, 3, 2, 0, 1, 0], "base_fret": 1},
         "C/G": {"frets": [3, 3, 2, 0, 1, 0], "fingers": [3, 4, 2, 0, 1, 0], "base_fret": 1},
@@ -198,7 +214,36 @@ class ChordVoicingGenerator:
 
         # Choose lower, more playable fret position
         q = quality.lower()
-        if "m" in q and "maj" not in q:
+        if "m7b5" in q or "ø" in q:
+            f_h = max(1, fret_5)
+            frets = [-1, f_h, f_h + 1, f_h, f_h + 1, -1]
+            fingers = [0, 1, 3, 2, 4, 0]
+            base_fret = max(1, f_h)
+        elif "dim7" in q:
+            f_d = max(1, fret_5)
+            frets = [-1, f_d, f_d + 1, max(0, f_d - 1), f_d + 1, -1]
+            fingers = [0, 2, 3, 1, 4, 0]
+            base_fret = max(1, f_d - 1 if f_d > 1 else 1)
+        elif "dim" in q:
+            f_d = max(1, fret_5)
+            frets = [-1, f_d, f_d + 1, f_d + 2, f_d + 1, -1]
+            fingers = [0, 1, 2, 4, 3, 0]
+            base_fret = max(1, f_d)
+        elif "aug" in q:
+            f_a = max(1, fret_5)
+            frets = [-1, f_a, f_a + 2, f_a + 1, f_a + 1, -1]
+            fingers = [0, 1, 4, 2, 3, 0]
+            base_fret = max(1, f_a)
+        elif q == "5":
+            if fret_6 <= fret_5 and fret_6 <= 10:
+                frets = [fret_6, fret_6 + 2, fret_6 + 2, -1, -1, -1]
+                fingers = [1, 3, 4, 0, 0, 0]
+                base_fret = max(1, fret_6)
+            else:
+                frets = [-1, fret_5, fret_5 + 2, fret_5 + 2, -1, -1]
+                fingers = [0, 1, 3, 4, 0, 0]
+                base_fret = max(1, fret_5)
+        elif "m" in q and "maj" not in q:
             # Minor quality
             if fret_6 <= fret_5 and fret_6 <= 10:
                 frets = [fret_6, fret_6 + 2, fret_6 + 2, fret_6, fret_6, fret_6]
@@ -293,31 +338,32 @@ class ChordVoicingGenerator:
                 "base_fret": v.get("base_fret", 1),
             }
 
-        # 3. Quality simplification fallback
-        simplified_suffixes = []
-        if "maj7#11" in suffix or "maj9" in suffix or "maj7" in suffix:
-            simplified_suffixes.extend(["maj7", "add9", ""])
-        elif "m11" in suffix or "m9" in suffix or "m7" in suffix:
-            simplified_suffixes.extend(["m7", "m"])
-        elif "6/9" in suffix or "add9" in suffix:
-            simplified_suffixes.extend(["add9", ""])
-        elif "13" in suffix or "9" in suffix or "7alt" in suffix or "7" in suffix:
-            simplified_suffixes.extend(["7", ""])
-        elif "sus" in suffix:
-            simplified_suffixes.extend(["sus4", "sus2", ""])
-        else:
-            simplified_suffixes.append("")
+        # 3. Quality simplification fallback (skip simplification for dim/m7b5/aug/5 so barre generator renders accurate shape)
+        if not any(tok in suffix.lower() for tok in ("dim", "m7b5", "aug")) and suffix != "5":
+            simplified_suffixes = []
+            if "maj7#11" in suffix or "maj9" in suffix or "maj7" in suffix:
+                simplified_suffixes.extend(["maj7", "add9", ""])
+            elif "m11" in suffix or "m9" in suffix or "m7" in suffix:
+                simplified_suffixes.extend(["m7", "m"])
+            elif "6/9" in suffix or "add9" in suffix:
+                simplified_suffixes.extend(["add9", ""])
+            elif "13" in suffix or "9" in suffix or "7alt" in suffix or "7" in suffix:
+                simplified_suffixes.extend(["7", ""])
+            elif "sus" in suffix:
+                simplified_suffixes.extend(["sus4", "sus2", ""])
+            else:
+                simplified_suffixes.append("")
 
-        for s in simplified_suffixes:
-            cand = f"{root}{s}"
-            if cand in self.VOICING_LIBRARY:
-                v = self.VOICING_LIBRARY[cand]
-                return {
-                    "chord": chord_name,
-                    "frets": list(v["frets"]),
-                    "fingers": list(v["fingers"]),
-                    "base_fret": v.get("base_fret", 1),
-                }
+            for s in simplified_suffixes:
+                cand = f"{root}{s}"
+                if cand in self.VOICING_LIBRARY:
+                    v = self.VOICING_LIBRARY[cand]
+                    return {
+                        "chord": chord_name,
+                        "frets": list(v["frets"]),
+                        "fingers": list(v["fingers"]),
+                        "base_fret": v.get("base_fret", 1),
+                    }
 
         # 4. Movable CAGED barre chord generator
         barre = self._generate_barre_chord(root, suffix)

@@ -17,6 +17,7 @@ ArrangementStyle = Literal[
 ]
 ExportFormat = Literal["midi", "musicxml", "ascii", "pdf"]
 VoiceRole = Literal["melody", "bass", "harmony", "percussive"]
+AnalysisMode = Literal["fast_chords", "full"]
 
 
 # ============================================================================
@@ -41,10 +42,25 @@ class ChordItem(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    chord: str = Field(..., description="Detected chord symbol (e.g. 'G', 'Cmaj7')")
+    chord: str = Field(..., description="Detected chord symbol (e.g. 'G', 'Cmaj7', 'D/F#', 'N')")
     start_time: float = Field(..., ge=0.0, description="Start timestamp in seconds")
     end_time: float = Field(..., ge=0.0, description="End timestamp in seconds")
     confidence: float = Field(..., ge=0.0, le=1.0, description="Detection confidence score")
+    root: Optional[str] = Field(
+        default=None, description="Chord root pitch class (e.g. 'C', 'F#') or None for 'N'"
+    )
+    quality: Optional[str] = Field(
+        default=None, description="Chord quality label (e.g. 'maj', 'min', '7', 'dim', 'N')"
+    )
+    bass: Optional[str] = Field(
+        default=None, description="Optional slash-chord bass pitch class (e.g. 'F#' in 'D/F#')"
+    )
+    beat_index: Optional[int] = Field(
+        default=None, ge=0, description="0-based beat index aligned with chord onset"
+    )
+    bar_number: Optional[int] = Field(
+        default=None, ge=1, description="1-based bar/measure number aligned with chord onset"
+    )
 
 
 class ImprovisationItem(BaseModel):
@@ -417,6 +433,18 @@ class AnalysisOutput(BaseModel):
     chord_diagrams: List[ChordDiagram] = Field(default_factory=list)
     tablature: TablatureData = Field(default_factory=TablatureData)
     arrangements: List[ArrangementVariation] = Field(default_factory=list)
+    beats: List[float] = Field(
+        default_factory=list, description="Detected beat timestamps in seconds"
+    )
+    downbeats: List[float] = Field(
+        default_factory=list, description="Detected downbeat (bar start) timestamps in seconds"
+    )
+    waveform_peaks: List[float] = Field(
+        default_factory=list, description="240 normalized amplitude peak points in [0.0, 1.0]"
+    )
+    analysis_mode: AnalysisMode = Field(
+        default="fast_chords", description="Analysis execution mode ('fast_chords' or 'full')"
+    )
 
 
 class AnalysisResponse(BaseModel):
@@ -595,6 +623,22 @@ class AnalysisResponse(BaseModel):
     progress: Optional[JobProgressEvent] = Field(
         default=None,
         description="Optional pipeline progress event snapshot",
+    )
+    beats: List[float] = Field(
+        default_factory=list,
+        description="Detected beat timestamps in seconds for beat grid and countdown",
+    )
+    downbeats: List[float] = Field(
+        default_factory=list,
+        description="Detected downbeat (bar start / beat 1) timestamps in seconds",
+    )
+    waveform_peaks: List[float] = Field(
+        default_factory=list,
+        description="240 normalized amplitude peak points in [0.0, 1.0]",
+    )
+    analysis_mode: AnalysisMode = Field(
+        default="fast_chords",
+        description="Analysis execution mode ('fast_chords' or 'full')",
     )
 
 

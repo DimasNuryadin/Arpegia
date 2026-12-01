@@ -58,6 +58,8 @@ export type ExportFormat = "midi" | "musicxml" | "ascii" | "pdf";
 
 export type VoiceRole = "melody" | "bass" | "harmony" | "percussive";
 
+export type AnalysisMode = "fast_chords" | "full";
+
 export const DEFAULT_GUITAR_TUNING: string[] = [
   "E2",
   "A2",
@@ -154,6 +156,11 @@ export interface ChordData {
   start_time: number; // in seconds
   end_time: number; // in seconds
   confidence: number; // between 0.0 and 1.0
+  root?: string | null;
+  quality?: string | null;
+  bass?: string | null;
+  beat_index?: number | null;
+  bar_number?: number | null;
 }
 
 export type MusicStyle =
@@ -247,6 +254,10 @@ export interface AnalysisResponse {
   tablature: TablatureData;
   arrangements: ArrangementVariation[];
   progress?: JobProgressEvent | null;
+  beats?: number[];
+  downbeats?: number[];
+  waveform_peaks?: number[];
+  analysis_mode?: AnalysisMode;
 }
 
 export interface ErrorDetail {

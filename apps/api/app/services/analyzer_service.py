@@ -21,6 +21,7 @@ from app.core.config import settings
 from app.schemas.analysis import (
     DEFAULT_GUITAR_TUNING,
     AnalysisMetadata,
+    AnalysisMode,
     AnalysisResponse,
     ArrangementRequest,
     ArrangementStyle,
@@ -43,6 +44,21 @@ from app.schemas.analysis import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class AudioAnalysisError(RuntimeError):
+    """Structured error raised when audio decoding or analysis fails (no silent mock fallback)."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details or {}
 
 # Chromatic scale pitch classes for MIDI <-> scientific pitch conversion
 CHROMATIC_SHARP_NAMES: List[str] = [
@@ -317,11 +333,11 @@ def resolve_chord_diagram(chord_name: str) -> ChordDiagram:
 
 
 def synthesize_chord_diagrams(chords: List[ChordItem]) -> List[ChordDiagram]:
-    """Synthesize unique ChordDiagram items preserving chronological chord order."""
+    """Synthesize unique ChordDiagram items preserving chronological chord order (skipping 'N')."""
     seen: set[str] = set()
     diagrams: List[ChordDiagram] = []
     for item in chords:
-        if item.chord not in seen:
+        if item.chord and item.chord != "N" and item.chord not in seen:
             seen.add(item.chord)
             diagrams.append(resolve_chord_diagram(item.chord))
     if not diagrams:
@@ -390,7 +406,7 @@ def synthesize_tablature(
 
     measures = []
     note_counter = 1
-    for m_idx, chord_item in enumerate(chords, start=1):
+    for m_idx, chord_item in enumerate(chords[:32], start=1):
         diagram = resolve_chord_diagram(chord_item.chord)
         playable_strings: List[Tuple[int, int]] = []
         for idx, fret_val in enumerate(diagram.frets):
@@ -970,19 +986,44 @@ class AnalyzerService:
         return temp_path, bytes_written
 
     def extract_audio_duration(self, file_path: Path, filename: str) -> float:
-        """Attempt to extract duration from WAV audio or return fallback duration."""
-        suffix = file_path.suffix.lower()
-        if suffix == ".wav":
+        """Extract duration in seconds from WAV/MP3/FLAC/OGG/M4A without falling back to fake values.
+
+        Returns 0.0 if the file cannot be inspected (e.g. corrupt or non-audio bytes).
+        """
+        # 1. Try soundfile (WAV, FLAC, OGG, MP3 via libsndfile)
+        try:
+            import soundfile as sf
+
+            info = sf.info(str(file_path))
+            if info.duration and info.duration > 0:
+                return round(float(info.duration), 2)
+        except Exception as exc:
+            logger.debug("soundfile.info failed for %s: %s", filename, exc)
+
+        # 2. Try mutagen (M4A/AAC, MP3, OGG, FLAC)
+        try:
+            from mutagen import File as MutagenFile
+
+            audio = MutagenFile(str(file_path))
+            if audio is not None and audio.info is not None:
+                length = float(getattr(audio.info, "length", 0.0) or 0.0)
+                if length > 0:
+                    return round(length, 2)
+        except Exception as exc:
+            logger.debug("mutagen inspection failed for %s: %s", filename, exc)
+
+        # 3. Try stdlib wave for PCM WAV
+        if file_path.suffix.lower() == ".wav":
             try:
                 with wave.open(str(file_path), "rb") as wav_in:
                     frames = wav_in.getnframes()
                     rate = wav_in.getframerate()
-                    if rate > 0:
+                    if rate > 0 and frames > 0:
                         return round(frames / float(rate), 2)
-            except Exception as e:
-                logger.debug("Failed to read WAV duration: %s", e)
+            except Exception as exc:
+                logger.debug("wave.open failed for %s: %s", filename, exc)
 
-        return 180.5
+        return 0.0
 
     def _normalize_tablature(self, tab_data: TablatureData) -> TablatureData:
         """Ensure every note in a TablatureData has valid midi, note_name, voice, and 6-line ascii_tab."""
@@ -1071,99 +1112,141 @@ class AnalyzerService:
         file_path: Path,
         original_filename: str,
         progress_callback: Optional[Any] = None,
-    ) -> Optional[
-        Tuple[
-            AnalysisMetadata,
-            List[ChordItem],
-            List[ImprovisationItem],
-            List[ChordDiagram],
-            TablatureData,
-            List[ArrangementVariation],
-        ]
+        mode: AnalysisMode = "fast_chords",
+    ) -> Tuple[
+        AnalysisMetadata,
+        List[ChordItem],
+        List[ImprovisationItem],
+        List[ChordDiagram],
+        TablatureData,
+        List[ArrangementVariation],
+        List[float],
+        List[float],
+        List[float],
+        AnalysisMode,
     ]:
-        """Invoke the `services/audio-engine` LangGraph orchestrator pipeline."""
+        """Invoke the `services/audio-engine` LangGraph orchestrator pipeline.
+
+        Never silently falls back to mock chords on failure; raises AudioAnalysisError instead.
+        """
         try:
             _ensure_audio_engine_path()
             from engine.orchestrator import run_pipeline  # type: ignore
+        except ImportError as exc:
+            raise AudioAnalysisError(
+                code="AUDIO_ENGINE_UNAVAILABLE",
+                message=f"Audio engine is unavailable: {exc}",
+                details={"filename": original_filename},
+            ) from exc
 
-            sig = inspect.signature(run_pipeline)
-            kwargs: Dict[str, Any] = {}
-            if "file_path" in sig.parameters:
-                kwargs["file_path"] = str(file_path)
-            elif "audio_path" in sig.parameters:
-                kwargs["audio_path"] = str(file_path)
+        sig = inspect.signature(run_pipeline)
+        kwargs: Dict[str, Any] = {}
+        if "file_path" in sig.parameters:
+            kwargs["file_path"] = str(file_path)
+        elif "audio_path" in sig.parameters:
+            kwargs["audio_path"] = str(file_path)
 
-            if "filename" in sig.parameters:
-                kwargs["filename"] = original_filename
-            if "styles" in sig.parameters:
-                kwargs["styles"] = ["Neo Soul", "Jazz", "Pop", "Fingerstyle"]
-            if "progress_callback" in sig.parameters and progress_callback is not None:
-                kwargs["progress_callback"] = progress_callback
+        if "filename" in sig.parameters:
+            kwargs["filename"] = original_filename
+        if "styles" in sig.parameters:
+            kwargs["styles"] = ["Neo Soul", "Jazz", "Pop", "Fingerstyle"]
+        if "progress_callback" in sig.parameters and progress_callback is not None:
+            kwargs["progress_callback"] = progress_callback
+        if "mode" in sig.parameters:
+            kwargs["mode"] = mode
 
-            try:
-                pipeline_output = run_pipeline(**kwargs) if kwargs else run_pipeline(str(file_path))
-            except TypeError:
-                pipeline_output = run_pipeline(
-                    file_path=str(file_path),
-                    styles=["Neo Soul", "Jazz", "Pop", "Fingerstyle"],
-                    filename=original_filename,
-                    progress_callback=progress_callback,
-                )
+        try:
+            pipeline_output = run_pipeline(**kwargs) if kwargs else run_pipeline(str(file_path))
+        except Exception as exc:
+            err_msg = str(exc)
+            is_decode_err = any(
+                tok in err_msg.lower()
+                for tok in ("decode", "ffmpeg", "empty", "zero duration", "no decodable", "format", "corrupt")
+            )
+            raise AudioAnalysisError(
+                code="AUDIO_DECODE_FAILED" if is_decode_err else "PIPELINE_FAILED",
+                message=f"Audio analysis failed for '{original_filename}': {err_msg}",
+                details={"filename": original_filename, "mode": mode},
+            ) from exc
 
-            if not pipeline_output:
-                return None
-
-            raw_meta = pipeline_output.get("metadata", {})
-            duration = float(raw_meta.get("duration", 0.0))
-            if duration <= 0:
-                duration = self.extract_audio_duration(file_path, original_filename)
-            if duration <= 0:
-                return None
-
-            metadata = AnalysisMetadata(
-                filename=original_filename,
-                duration=duration,
-                key=str(raw_meta.get("key", "C Major")),
-                bpm=int(round(float(raw_meta.get("bpm", 120)))),
-                time_signature=str(raw_meta.get("time_signature", "4/4")),
+        if not pipeline_output or not isinstance(pipeline_output, dict):
+            raise AudioAnalysisError(
+                code="PIPELINE_FAILED",
+                message=f"Audio engine returned an empty result for '{original_filename}'.",
+                details={"filename": original_filename, "mode": mode},
             )
 
-            chords = [
-                ChordItem(
-                    chord=str(c["chord"]),
-                    start_time=float(c["start_time"]),
-                    end_time=float(c["end_time"]),
-                    confidence=float(c["confidence"]),
-                )
-                for c in pipeline_output.get("chords", [])
-            ]
-
-            improvisations = [
-                ImprovisationItem(
-                    original_chord=str(imp["original_chord"]),
-                    style=str(imp["style"]),
-                    suggestions=list(imp.get("suggestions", [])),
-                )
-                for imp in pipeline_output.get("improvisations", [])
-            ]
-
-            chord_diagrams = self._parse_engine_chord_diagrams(
-                pipeline_output.get("chord_diagrams"), chords
-            )
-            tablature = self._parse_engine_tablature(
-                pipeline_output.get("tablature"), chords
-            )
-            arrangements = self._parse_engine_arrangements(
-                pipeline_output.get("arrangements"), chords
+        raw_meta = pipeline_output.get("metadata", {})
+        duration = float(raw_meta.get("duration", 0.0))
+        if duration <= 0:
+            duration = self.extract_audio_duration(file_path, original_filename)
+        if duration <= 0:
+            raise AudioAnalysisError(
+                code="AUDIO_DECODE_FAILED",
+                message=f"Could not determine valid audio duration for '{original_filename}'.",
+                details={"filename": original_filename, "mode": mode},
             )
 
-            return metadata, chords, improvisations, chord_diagrams, tablature, arrangements
-        except (ImportError, Exception) as exc:
-            logger.info(
-                "Audio engine pipeline unavailable or could not decode file (%s). Using fallback analysis.",
-                exc,
+        metadata = AnalysisMetadata(
+            filename=original_filename,
+            duration=duration,
+            key=str(raw_meta.get("key", "C Major")),
+            bpm=max(1, int(round(float(raw_meta.get("bpm", 120))))),
+            time_signature=str(raw_meta.get("time_signature", "4/4")),
+        )
+
+        chords = [
+            ChordItem(
+                chord=str(c["chord"]),
+                start_time=float(c["start_time"]),
+                end_time=float(c["end_time"]),
+                confidence=float(c["confidence"]),
+                root=c.get("root"),
+                quality=c.get("quality"),
+                bass=c.get("bass"),
+                beat_index=c.get("beat_index"),
+                bar_number=c.get("bar_number"),
             )
-            return None
+            for c in pipeline_output.get("chords", [])
+        ]
+
+        improvisations = [
+            ImprovisationItem(
+                original_chord=str(imp["original_chord"]),
+                style=str(imp["style"]),
+                suggestions=list(imp.get("suggestions", [])),
+            )
+            for imp in pipeline_output.get("improvisations", [])
+        ]
+
+        chord_diagrams = self._parse_engine_chord_diagrams(
+            pipeline_output.get("chord_diagrams"), chords
+        )
+        tablature = self._parse_engine_tablature(
+            pipeline_output.get("tablature"), chords
+        )
+        arrangements = self._parse_engine_arrangements(
+            pipeline_output.get("arrangements"), chords
+        )
+        beats = [float(b) for b in (pipeline_output.get("beats") or [])]
+        downbeats = [float(d) for d in (pipeline_output.get("downbeats") or [])]
+        waveform_peaks = [float(p) for p in (pipeline_output.get("waveform_peaks") or [])]
+        resolved_mode: AnalysisMode = (
+            "full" if str(pipeline_output.get("analysis_mode", mode)) == "full" else "fast_chords"
+        )
+
+        return (
+            metadata,
+            chords,
+            improvisations,
+            chord_diagrams,
+            tablature,
+            arrangements,
+            beats,
+            downbeats,
+            waveform_peaks,
+            resolved_mode,
+        )
 
     def generate_fallback_analysis(
         self,
@@ -1231,8 +1314,13 @@ class AnalyzerService:
 
         return metadata, chords, improvisations, chord_diagrams, tablature, arrangements
 
-    async def process_audio_upload(self, file: UploadFile) -> AnalysisResponse:
-        """Process an uploaded audio file, execute/fallback analysis, and store the result."""
+    async def process_audio_upload(
+        self,
+        file: UploadFile,
+        mode: AnalysisMode = "fast_chords",
+        mock_mode: bool = False,
+    ) -> AnalysisResponse:
+        """Process an uploaded audio file, execute the audio engine (or explicit mock_mode), and store the result."""
         job_id = str(uuid.uuid4())
         original_filename = file.filename or "audio.mp3"
 
@@ -1283,15 +1371,63 @@ class AnalyzerService:
             progress_callback(
                 "separating_stems",
                 10,
-                "Separating audio stems...",
-                "Isolating guitar and bass tracks...",
+                "Separating audio stems..." if mode == "full" else "Preparing fast HPSS chord analysis...",
+                "Isolating guitar and bass tracks..." if mode == "full" else "Fast chord recognition mode",
             )
 
-            duration = self.extract_audio_duration(temp_path, original_filename)
-
-            engine_result = await anyio.to_thread.run_sync(
-                self._run_audio_engine, temp_path, original_filename, progress_callback
-            )
+            if mock_mode:
+                extracted_dur = self.extract_audio_duration(temp_path, original_filename)
+                mock_dur = extracted_dur if extracted_dur > 0 else 180.5
+                (
+                    metadata,
+                    chords,
+                    improvisations,
+                    chord_diagrams,
+                    tablature,
+                    arrangements,
+                ) = self.generate_fallback_analysis(original_filename, mock_dur)
+                beats = [round(i * 0.6, 3) for i in range(16)]
+                downbeats = [round(i * 2.4, 3) for i in range(4)]
+                waveform_peaks = [0.5] * 240
+                resolved_mode: AnalysisMode = mode
+            else:
+                try:
+                    (
+                        metadata,
+                        chords,
+                        improvisations,
+                        chord_diagrams,
+                        tablature,
+                        arrangements,
+                        beats,
+                        downbeats,
+                        waveform_peaks,
+                        resolved_mode,
+                    ) = await anyio.to_thread.run_sync(
+                        self._run_audio_engine,
+                        temp_path,
+                        original_filename,
+                        progress_callback,
+                        mode,
+                    )
+                except AudioAnalysisError as exc:
+                    error_envelope = {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": {**exc.details, "job_id": job_id},
+                    }
+                    self.update_job_progress(
+                        job_id=job_id,
+                        stage="failed",
+                        percent=0,
+                        message="Audio analysis failed.",
+                        detail=exc.message,
+                        error=error_envelope,
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=error_envelope,
+                    ) from exc
 
             # Advance missing stages if audio-engine didn't emit all intermediate milestones
             if "detecting_key_tempo" not in callback_called_stages:
@@ -1323,25 +1459,6 @@ class AnalyzerService:
                     "generating_arrangement", 95, "Generating fingerstyle arrangement...", "Synthesizing arrangement"
                 )
 
-            if engine_result is not None:
-                (
-                    metadata,
-                    chords,
-                    improvisations,
-                    chord_diagrams,
-                    tablature,
-                    arrangements,
-                ) = engine_result
-            else:
-                (
-                    metadata,
-                    chords,
-                    improvisations,
-                    chord_diagrams,
-                    tablature,
-                    arrangements,
-                ) = self.generate_fallback_analysis(original_filename, duration)
-
             response = AnalysisResponse(
                 job_id=job_id,
                 status="completed",
@@ -1352,6 +1469,10 @@ class AnalyzerService:
                 tablature=tablature,
                 arrangements=arrangements,
                 progress=None,
+                beats=beats,
+                downbeats=downbeats,
+                waveform_peaks=waveform_peaks,
+                analysis_mode=resolved_mode,
             )
 
             self.save_job(response)
@@ -1377,7 +1498,12 @@ class AnalyzerService:
                 except OSError as err:
                     logger.warning("Could not delete temporary file %s: %s", temp_path, err)
 
-    async def process_audio_upload_async(self, file: UploadFile) -> JobProgressEvent:
+    async def process_audio_upload_async(
+        self,
+        file: UploadFile,
+        mode: AnalysisMode = "fast_chords",
+        mock_mode: bool = False,
+    ) -> JobProgressEvent:
         """Handle audio upload for async execution: init JobProgressEvent and start background worker."""
         job_id = str(uuid.uuid4())
         original_filename = file.filename or "audio.mp3"
@@ -1393,7 +1519,7 @@ class AnalyzerService:
             status="processing",
             current_stage="separating_stems",
             overall_percent=5,
-            message="Separating audio stems...",
+            message="Separating audio stems..." if mode == "full" else "Starting fast chord analysis...",
             steps=initial_steps,
             updated_at=now_iso,
             result=None,
@@ -1409,7 +1535,9 @@ class AnalyzerService:
             pass
 
         asyncio.create_task(
-            self._execute_async_pipeline(job_id, temp_path, original_filename)
+            self._execute_async_pipeline(
+                job_id, temp_path, original_filename, mode=mode, mock_mode=mock_mode
+            )
         )
 
         return initial_event
@@ -1419,8 +1547,13 @@ class AnalyzerService:
         job_id: str,
         temp_path: Path,
         original_filename: str,
+        mode: AnalysisMode = "fast_chords",
+        mock_mode: bool = False,
     ) -> None:
-        """Background worker running the pipeline and streaming progress updates."""
+        """Background worker running the pipeline and streaming progress updates.
+
+        Fails loudly with job.failed + structured error envelope when decoding or DSP fails.
+        """
         callback_called_stages: Set[str] = set()
 
         def progress_callback(
@@ -1442,15 +1575,44 @@ class AnalyzerService:
             progress_callback(
                 "separating_stems",
                 10,
-                "Separating audio stems...",
-                "Isolating guitar and bass tracks...",
+                "Separating audio stems..." if mode == "full" else "Preparing fast HPSS chord analysis...",
+                "Isolating guitar and bass tracks..." if mode == "full" else "Fast chord recognition mode",
             )
 
-            duration = self.extract_audio_duration(temp_path, original_filename)
-
-            engine_result = await anyio.to_thread.run_sync(
-                self._run_audio_engine, temp_path, original_filename, progress_callback
-            )
+            if mock_mode:
+                extracted_dur = self.extract_audio_duration(temp_path, original_filename)
+                mock_dur = extracted_dur if extracted_dur > 0 else 180.5
+                (
+                    metadata,
+                    chords,
+                    improvisations,
+                    chord_diagrams,
+                    tablature,
+                    arrangements,
+                ) = self.generate_fallback_analysis(original_filename, mock_dur)
+                beats = [round(i * 0.6, 3) for i in range(16)]
+                downbeats = [round(i * 2.4, 3) for i in range(4)]
+                waveform_peaks = [0.5] * 240
+                resolved_mode: AnalysisMode = mode
+            else:
+                (
+                    metadata,
+                    chords,
+                    improvisations,
+                    chord_diagrams,
+                    tablature,
+                    arrangements,
+                    beats,
+                    downbeats,
+                    waveform_peaks,
+                    resolved_mode,
+                ) = await anyio.to_thread.run_sync(
+                    self._run_audio_engine,
+                    temp_path,
+                    original_filename,
+                    progress_callback,
+                    mode,
+                )
 
             # Advance missing stages if audio-engine didn't emit all intermediate milestones
             if "detecting_key_tempo" not in callback_called_stages:
@@ -1482,25 +1644,6 @@ class AnalyzerService:
                     "generating_arrangement", 95, "Generating fingerstyle arrangement...", "Synthesizing arrangement"
                 )
 
-            if engine_result is not None:
-                (
-                    metadata,
-                    chords,
-                    improvisations,
-                    chord_diagrams,
-                    tablature,
-                    arrangements,
-                ) = engine_result
-            else:
-                (
-                    metadata,
-                    chords,
-                    improvisations,
-                    chord_diagrams,
-                    tablature,
-                    arrangements,
-                ) = self.generate_fallback_analysis(original_filename, duration)
-
             response = AnalysisResponse(
                 job_id=job_id,
                 status="completed",
@@ -1511,6 +1654,10 @@ class AnalyzerService:
                 tablature=tablature,
                 arrangements=arrangements,
                 progress=None,
+                beats=beats,
+                downbeats=downbeats,
+                waveform_peaks=waveform_peaks,
+                analysis_mode=resolved_mode,
             )
 
             self.save_job(response)
@@ -1528,6 +1675,21 @@ class AnalyzerService:
             response_copy.progress = completed_event.model_copy(update={"result": None})
             self.save_job(response_copy)
 
+        except AudioAnalysisError as exc:
+            logger.warning("Async analysis job %s failed (%s): %s", job_id, exc.code, exc.message)
+            error_envelope = {
+                "code": exc.code,
+                "message": exc.message,
+                "details": {**exc.details, "job_id": job_id},
+            }
+            self.update_job_progress(
+                job_id=job_id,
+                stage="failed",
+                percent=0,
+                message="Audio analysis failed.",
+                detail=exc.message,
+                error=error_envelope,
+            )
         except Exception as exc:
             logger.exception("Async analysis job %s encountered failure: %s", job_id, exc)
             error_envelope = {

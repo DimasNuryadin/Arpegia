@@ -176,8 +176,8 @@ async def test_phase2_complete_user_journey_e2e(client: AsyncClient) -> None:
 @pytest.mark.anyio
 async def test_phase2_put_tablature_validation_errors(client: AsyncClient) -> None:
     """Verify bounds enforcement for string (1-6), fret (0-24), and technique validation."""
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
-    files = {"file": ("validation_test.mp3", dummy_mp3, "audio/mpeg")}
+    wav_bytes = create_synthetic_guitar_arpeggio_wav()
+    files = {"file": ("validation_test.wav", wav_bytes, "audio/wav")}
     post_resp = await client.post("/api/v1/analyze", files=files)
     assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]

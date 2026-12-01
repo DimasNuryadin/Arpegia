@@ -41,11 +41,11 @@ def create_synthetic_chord_wav_bytes(
 
 @pytest.mark.anyio
 async def test_analyze_valid_mp3(client: AsyncClient) -> None:
-    """Verify successful upload of an MP3 file matches the Phase 1 + Phase 2 shared data contract."""
+    """Verify explicit mock_mode=true returns the deterministic Phase 1 + Phase 2 shared data contract."""
     dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 1024  # Standard MP3 frame header + padding
     files = {"file": ("acoustic_riff.mp3", dummy_mp3, "audio/mpeg")}
 
-    response = await client.post("/api/v1/analyze", files=files)
+    response = await client.post("/api/v1/analyze?mock_mode=true", files=files)
     assert response.status_code == 200
 
     data = response.json()
@@ -144,8 +144,8 @@ async def test_analyze_valid_wav(client: AsyncClient) -> None:
 @pytest.mark.anyio
 async def test_get_analysis_job_by_id(client: AsyncClient) -> None:
     """Verify that a previously analyzed job can be retrieved by its job_id."""
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
-    files = {"file": ("track.mp3", dummy_mp3, "audio/mpeg")}
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
+    files = {"file": ("track.wav", wav_bytes, "audio/wav")}
 
     post_resp = await client.post("/api/v1/analyze", files=files)
     assert post_resp.status_code == 200
@@ -155,7 +155,7 @@ async def test_get_analysis_job_by_id(client: AsyncClient) -> None:
     assert get_resp.status_code == 200
     retrieved = get_resp.json()
     assert retrieved["job_id"] == job_id
-    assert retrieved["metadata"]["filename"] == "track.mp3"
+    assert retrieved["metadata"]["filename"] == "track.wav"
     assert retrieved["status"] == "completed"
     assert "chord_diagrams" in retrieved
     assert "tablature" in retrieved
@@ -169,7 +169,7 @@ async def test_put_tablature_patch_notes_updates_midi_and_ascii_tab(client: Asyn
     dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
     files = {"file": ("editor_test.mp3", dummy_mp3, "audio/mpeg")}
 
-    post_resp = await client.post("/api/v1/analyze", files=files)
+    post_resp = await client.post("/api/v1/analyze?mock_mode=true", files=files)
     assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]
 
@@ -217,10 +217,11 @@ async def test_put_tablature_patch_notes_updates_midi_and_ascii_tab(client: Asyn
 @pytest.mark.anyio
 async def test_put_tablature_full_measures_replacement(client: AsyncClient) -> None:
     """Verify PUT /api/v1/analyze/{job_id}/tablature accepts full measures list."""
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
     post_resp = await client.post(
-        "/api/v1/analyze", files={"file": ("measures.mp3", dummy_mp3, "audio/mpeg")}
+        "/api/v1/analyze", files={"file": ("measures.wav", wav_bytes, "audio/wav")}
     )
+    assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]
 
     full_update = {
@@ -264,10 +265,11 @@ async def test_put_tablature_full_measures_replacement(client: AsyncClient) -> N
 @pytest.mark.anyio
 async def test_put_tablature_rejects_out_of_range_fret_and_string(client: AsyncClient) -> None:
     """Verify PUT /api/v1/analyze/{job_id}/tablature rejects fret > 24 or string > 6 with 422."""
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
     post_resp = await client.post(
-        "/api/v1/analyze", files={"file": ("invalid_edit.mp3", dummy_mp3, "audio/mpeg")}
+        "/api/v1/analyze", files={"file": ("invalid_edit.wav", wav_bytes, "audio/wav")}
     )
+    assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]
 
     # Out-of-range fret (fret = 29 > 24)
@@ -403,8 +405,8 @@ async def test_e2e_synthetic_wav_chord_and_key_detection(client: AsyncClient) ->
 @pytest.mark.anyio
 async def test_phase3_analyze_includes_default_fingerstyle_arrangement(client: AsyncClient) -> None:
     """Verify POST /api/v1/analyze returns `arrangements` with at least 1 default variation."""
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
-    files = {"file": ("fingerstyle_default.mp3", dummy_mp3, "audio/mpeg")}
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
+    files = {"file": ("fingerstyle_default.wav", wav_bytes, "audio/wav")}
 
     response = await client.post("/api/v1/analyze", files=files)
     assert response.status_code == 200
@@ -439,9 +441,9 @@ async def test_phase3_arrange_all_styles_and_persist_in_job(client: AsyncClient)
     """Verify POST /api/v1/analyze/{job_id}/arrange creates arrangements for all 4 styles
     and persists them in the job's `arrangements` list.
     """
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
     post_resp = await client.post(
-        "/api/v1/analyze", files={"file": ("arrange_test.mp3", dummy_mp3, "audio/mpeg")}
+        "/api/v1/analyze", files={"file": ("arrange_test.wav", wav_bytes, "audio/wav")}
     )
     assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]
@@ -491,9 +493,9 @@ async def test_phase3_export_all_four_formats_with_and_without_arrangement_id(
     """Verify GET /api/v1/analyze/{job_id}/export returns 200 OK with valid magic bytes
     and headers for midi, musicxml, ascii, and pdf both with and without arrangement_id.
     """
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
     post_resp = await client.post(
-        "/api/v1/analyze", files={"file": ("export_suite.mp3", dummy_mp3, "audio/mpeg")}
+        "/api/v1/analyze", files={"file": ("export_suite.wav", wav_bytes, "audio/wav")}
     )
     assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]
@@ -571,10 +573,11 @@ async def test_phase3_error_envelopes_for_invalid_job_capo_and_format(
     client: AsyncClient,
 ) -> None:
     """Verify proper 404 and 422 ErrorEnvelope responses for invalid job_id, arrangement_id, capo, and format."""
-    dummy_mp3 = b"\xff\xfb\x90\x64" + b"\x00" * 512
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.0)
     post_resp = await client.post(
-        "/api/v1/analyze", files={"file": ("errors.mp3", dummy_mp3, "audio/mpeg")}
+        "/api/v1/analyze", files={"file": ("errors.wav", wav_bytes, "audio/wav")}
     )
+    assert post_resp.status_code == 200
     job_id = post_resp.json()["job_id"]
 
     # 1. Arrange on nonexistent job_id -> 404 JOB_NOT_FOUND
