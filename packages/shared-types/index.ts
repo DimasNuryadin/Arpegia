@@ -299,3 +299,46 @@ export interface LiveChordDetectionResult {
   timestamp_ms: number;
 }
 
+// ============================================================================
+// Phase 6 Lyrics & Chords Intelligence Contracts (YouTube, Romaji & Chords)
+// ============================================================================
+
+export interface ChordLyricsSongItem {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  key: string;
+  bpm: number;
+  source: string;
+  has_chords: boolean;
+  chord_source?: string | null;
+  has_japanese: boolean;
+  youtube_video_id?: string | null;
+  youtube_url?: string | null;
+  lyrics_with_chords: string;
+  content?: string | null;
+  romaji_lyrics?: string | null;
+}
+
+export interface YouTubeResolveResponse {
+  success: boolean;
+  query: string;
+  video_id?: string | null;
+  youtube_url?: string | null;
+  embed_url?: string | null;
+  title?: string | null;
+  source: string;
+}
+
+export interface RomajiTransliterateRequest {
+  content: string;
+}
+
+export interface RomajiTransliterateResponse {
+  success: boolean;
+  has_japanese: boolean;
+  original_content: string;
+  romaji_lyrics: string;
+}
+

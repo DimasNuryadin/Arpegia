@@ -14,6 +14,7 @@ from .schemas import (
     ChordEvent,
     ChordImprovisation,
     ChordItem,
+    ChordLyricsSongItem,
     DifficultyLevel,
     ErrorDetail,
     ErrorEnvelope,
@@ -25,6 +26,8 @@ from .schemas import (
     LiveChordFrameRequest,
     PipelineStage,
     PipelineStepInfo,
+    RomajiTransliterateRequest,
+    RomajiTransliterateResponse,
     SongMetadata,
     StageStatus,
     TabDifficultyType,
@@ -40,6 +43,7 @@ from .schemas import (
     TuningStatus,
     TuningStringTarget,
     VoiceRole,
+    YouTubeResolveResponse,
 )
 
 __all__ = [
@@ -56,6 +60,7 @@ __all__ = [
     "ChordEvent",
     "ChordImprovisation",
     "ChordItem",
+    "ChordLyricsSongItem",
     "DifficultyLevel",
     "ErrorDetail",
     "ErrorEnvelope",
@@ -67,6 +72,8 @@ __all__ = [
     "LiveChordFrameRequest",
     "PipelineStage",
     "PipelineStepInfo",
+    "RomajiTransliterateRequest",
+    "RomajiTransliterateResponse",
     "SongMetadata",
     "StageStatus",
     "TabDifficultyType",
@@ -82,4 +89,5 @@ __all__ = [
     "TuningStatus",
     "TuningStringTarget",
     "VoiceRole",
+    "YouTubeResolveResponse",
 ]

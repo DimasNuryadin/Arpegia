@@ -1,11 +1,19 @@
-"""Lyrics & Guitar Chords Search + Translation API endpoints."""
+"""Lyrics & Guitar Chords Search, Translation, Romaji & YouTube Resolver API endpoints."""
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
+from app.schemas.analysis import (
+    RomajiTransliterateRequest,
+    RomajiTransliterateResponse,
+    YouTubeResolveResponse,
+)
 from app.services.chords_lyrics_service import (
+    contains_japanese,
+    resolve_youtube_video,
     search_songs_and_lyrics,
     translate_lyrics_preserving_chords,
+    transliterate_japanese_preserving_chords,
 )
 
 router = APIRouter(prefix="/chords-lyrics", tags=["Lyrics & Chords Intelligence"])
@@ -48,3 +56,46 @@ async def translate_lyrics(payload: TranslateLyricsRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Translation failed: {exc}",
         )
+
+
+@router.post(
+    "/romaji",
+    response_model=RomajiTransliterateResponse,
+    summary="Offline Japanese-to-Romaji transliteration preserving [Chord] tags",
+)
+async def transliterate_romaji(payload: RomajiTransliterateRequest) -> RomajiTransliterateResponse:
+    try:
+        has_jp = contains_japanese(payload.content)
+        romaji = (
+            transliterate_japanese_preserving_chords(payload.content)
+            if has_jp
+            else payload.content
+        )
+        return RomajiTransliterateResponse(
+            success=True,
+            has_japanese=has_jp,
+            original_content=payload.content,
+            romaji_lyrics=romaji,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Romaji transliteration failed: {exc}",
+        )
+
+
+@router.get(
+    "/youtube",
+    response_model=YouTubeResolveResponse,
+    summary="Resolve most relevant YouTube video ID and nocookie embed URL for a song query",
+)
+async def resolve_youtube(
+    q: str = Query(..., min_length=1, description="Song search query (e.g. 'sukidakara yuika')"),
+) -> YouTubeResolveResponse:
+    if not q.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Query parameter 'q' must not be blank.",
+        )
+    resolved = resolve_youtube_video(q)
+    return YouTubeResolveResponse(**resolved)

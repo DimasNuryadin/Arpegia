@@ -771,3 +771,91 @@ class LiveChordDetectionResult(BaseModel):
 
 LiveChordDetectionResult.model_rebuild()
 
+
+# ============================================================================
+# Phase 6 Lyrics & Chords Intelligence Contracts (YouTube, Romaji & Chords)
+# ============================================================================
+
+
+class ChordLyricsSongItem(BaseModel):
+    """Canonical song result returned by GET /api/v1/chords-lyrics/search."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(..., description="Unique song identifier (e.g. 'builtin-sheila-dan' or 'lrclib-123')")
+    title: str = Field(..., description="Song title")
+    artist: str = Field(..., description="Performing artist name")
+    album: Optional[str] = Field(default=None, description="Optional album name")
+    key: str = Field(..., description="Musical key (e.g. 'C', 'Am', 'F#m')")
+    bpm: int = Field(..., ge=1, description="Tempo in beats per minute")
+    source: str = Field(..., description="Primary lyrics/song source label")
+    has_chords: bool = Field(..., description="Whether inline [Chord] annotations are present")
+    chord_source: Optional[str] = Field(
+        default=None, description="Source adapter that supplied the guitar chord sheet"
+    )
+    has_japanese: bool = Field(
+        default=False,
+        description="Whether lyrics contain Japanese characters (Hiragana/Katakana/Kanji)",
+    )
+    youtube_video_id: Optional[str] = Field(
+        default=None, description="Validated 11-character YouTube video ID if resolved"
+    )
+    youtube_url: Optional[str] = Field(
+        default=None, description="Canonical YouTube watch or embed URL if resolved"
+    )
+    lyrics_with_chords: str = Field(
+        ..., description="Lyrics text with inline [Chord] markers when available"
+    )
+    content: Optional[str] = Field(
+        default=None,
+        description="Backward-compatible alias mirroring lyrics_with_chords",
+    )
+    romaji_lyrics: Optional[str] = Field(
+        default=None,
+        description="Offline pykakasi Romaji transliteration preserving [Chord] tags",
+    )
+
+
+class YouTubeResolveResponse(BaseModel):
+    """Canonical response contract for GET /api/v1/chords-lyrics/youtube."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    success: bool = Field(default=True, description="Whether a valid YouTube video was resolved")
+    query: str = Field(..., description="Original search query string")
+    video_id: Optional[str] = Field(
+        default=None, description="Validated 11-character YouTube video ID"
+    )
+    youtube_url: Optional[str] = Field(
+        default=None, description="Standard YouTube watch URL"
+    )
+    embed_url: Optional[str] = Field(
+        default=None,
+        description="Privacy-enhanced YouTube embed URL (https://www.youtube-nocookie.com/embed/<video_id>)",
+    )
+    title: Optional[str] = Field(default=None, description="Resolved YouTube video title")
+    source: str = Field(default="youtube", description="Resolver source identifier")
+
+
+class RomajiTransliterateRequest(BaseModel):
+    """Request contract for POST /api/v1/chords-lyrics/romaji."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    content: str = Field(
+        ..., min_length=1, max_length=20000, description="Lyrics/chord sheet text to transliterate"
+    )
+
+
+class RomajiTransliterateResponse(BaseModel):
+    """Response contract for POST /api/v1/chords-lyrics/romaji."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    success: bool = Field(default=True)
+    has_japanese: bool = Field(..., description="True when Japanese script was detected in input")
+    original_content: str = Field(..., description="Original input content")
+    romaji_lyrics: str = Field(
+        ..., description="Transliterated Romaji lyrics preserving all [Chord] and section tags"
+    )
+
