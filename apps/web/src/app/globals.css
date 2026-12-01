@@ -297,3 +297,25 @@ select,
   fill: #10b981 !important;
   stroke: #10b981 !important;
 }
+
+@keyframes bpm-beat-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  15% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+}
+
+.animate-bpm-pulse {
+  animation-name: bpm-beat-pulse;
+  animation-timing-function: ease-out;
+  animation-iteration-count: infinite;
+}
