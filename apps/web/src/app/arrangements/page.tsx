@@ -21,6 +21,7 @@ export default function ArrangementsPage() {
     handleExportFormat,
     handleUpdateTablature,
     handleSeekFromTab,
+    handlePauseMainPlayer,
   } = useStudio();
 
   return (
@@ -83,6 +84,7 @@ export default function ArrangementsPage() {
           currentTime={currentTime}
           isMainPlayerPlaying={isPlaying}
           onSeekMainPlayer={handleSeekFromTab}
+          onPauseMainPlayer={handlePauseMainPlayer}
           onUpdateTablature={handleUpdateTablature}
           onExportFormat={handleExportFormat}
         />

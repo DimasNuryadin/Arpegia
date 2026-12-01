@@ -68,6 +68,7 @@ interface StudioContextType {
   setSeekRequest: React.Dispatch<
     React.SetStateAction<{ time: number; seq: number } | null>
   >;
+  pauseRequest: { seq: number } | null;
 
   // Upload & Inference Progress
   uploadState: UploadProgressState;
@@ -93,6 +94,7 @@ interface StudioContextType {
   handleActiveChordChange: (chord: ChordData | null) => void;
   handlePlaybackTimeChange: (time: number, playing: boolean) => void;
   handleSeekFromTab: (time: number) => void;
+  handlePauseMainPlayer: () => void;
 }
 
 const StudioContext = createContext<StudioContextType | undefined>(undefined);
@@ -136,6 +138,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     time: number;
     seq: number;
   } | null>(null);
+  const [pauseRequest, setPauseRequest] = useState<{ seq: number } | null>(
+    null
+  );
 
   // Upload & Inference Progress State
   const [uploadState, setUploadState] = useState<UploadProgressState>({
@@ -410,6 +415,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
+  const handlePauseMainPlayer = useCallback(() => {
+    setIsPlaying(false);
+    setPauseRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
   const value: StudioContextType = {
     analysisData,
     setAnalysisData,
@@ -433,6 +443,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setIsPlaying,
     seekRequest,
     setSeekRequest,
+    pauseRequest,
     uploadState,
     setUploadState,
     showUploadZone,
@@ -454,6 +465,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     handleActiveChordChange,
     handlePlaybackTimeChange,
     handleSeekFromTab,
+    handlePauseMainPlayer,
   };
 
   return (
