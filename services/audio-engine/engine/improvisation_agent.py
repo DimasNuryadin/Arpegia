@@ -26,9 +26,16 @@ class ImprovisationAgent:
         if not chord_str or chord_str == "N":
             return {"root": "C", "quality": "major", "raw": chord_str}
 
+        # Strip slash bass note (e.g. 'D/F#' -> 'D') while preserving '6/9'
+        cleaned = chord_str.strip()
+        if "/" in cleaned:
+            parts = cleaned.split("/", 1)
+            if not (parts[0].endswith("6") and parts[1].startswith("9")):
+                cleaned = parts[0].strip()
+
         # Match root (e.g., C, C#, Bb) and suffix
         pattern = r"^([A-G][#b]?)(.*)$"
-        match = re.match(pattern, chord_str.strip())
+        match = re.match(pattern, cleaned)
         if not match:
             return {"root": "C", "quality": "major", "raw": chord_str}
 
@@ -37,7 +44,7 @@ class ImprovisationAgent:
         root = self.ENHARMONIC.get(root, root)
 
         suffix = suffix.strip()
-        if suffix in ["", "maj", "M", "Maj"]:
+        if suffix in ["", "maj", "M", "Maj", "5", "6", "add9"]:
             quality = "major"
         elif suffix in ["m", "min", "Min"]:
             quality = "minor"
@@ -47,8 +54,12 @@ class ImprovisationAgent:
             quality = "maj7"
         elif suffix in ["m7", "min7", "-7"]:
             quality = "m7"
-        elif suffix in ["sus4", "sus", "4"]:
+        elif suffix in ["sus4", "sus", "4", "sus2"]:
             quality = "sus4"
+        elif suffix in ["dim", "dim7", "m7b5"]:
+            quality = "dim"
+        elif suffix in ["aug", "+"]:
+            quality = "aug"
         else:
             quality = suffix
 

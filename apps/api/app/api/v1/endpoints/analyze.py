@@ -4,6 +4,7 @@ from typing import Optional, Union
 from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
 
 from app.schemas.analysis import (
+    AnalysisMode,
     AnalysisResponse,
     ArrangementRequest,
     ArrangementVariation,
@@ -26,26 +27,41 @@ router = APIRouter(prefix="/analyze", tags=["Guitar Intelligence & Chord Analysi
         200: {"model": AnalysisResponse, "description": "Full analysis result (synchronous mode)"},
         202: {"model": JobProgressEvent, "description": "Accepted analysis job with initial progress (asynchronous mode)"},
         400: {"model": ErrorEnvelope, "description": "Invalid audio format or MIME type"},
-        413: {"model": ErrorEnvelope, "description": "Uploaded file exceeds 25MB limit"},
+        413: {"model": ErrorEnvelope, "description": "Uploaded file exceeds 50MB limit"},
+        422: {"model": ErrorEnvelope, "description": "Audio decode or analysis pipeline failure"},
     },
     summary="Upload audio and run Guitar Intelligence pipeline",
     description=(
-        "Accepts an MP3 or WAV audio file (max 25MB). When async_mode=false (default), executes "
-        "synchronously and returns the complete AnalysisResponse. When async_mode=true, registers the job, "
-        "launches background execution, and returns the initial JobProgressEvent with job_id."
+        "Accepts an MP3, WAV, FLAC, M4A, or OGG audio file (max 50MB). "
+        "Defaults to mode='fast_chords' (< 5s chords/beats/key/waveform via HPSS + HMM/Viterbi) "
+        "or mode='full' (includes Demucs stems & full tablature). "
+        "When async_mode=false (default), executes synchronously and returns AnalysisResponse. "
+        "When async_mode=true, launches background execution and returns initial JobProgressEvent."
     ),
 )
 async def analyze_audio(
-    file: UploadFile = File(..., description="Audio file to analyze (.mp3 or .wav, max 25MB)"),
+    file: UploadFile = File(..., description="Audio file to analyze (.mp3/.wav/.flac/.m4a/.ogg, max 50MB)"),
     async_mode: bool = Query(
         False,
         description="Enable asynchronous job execution and real-time progress streaming",
     ),
+    mode: AnalysisMode = Query(
+        "fast_chords",
+        description="Execution mode: 'fast_chords' (default, < 5s) or 'full' (Demucs stems + full tab transcription)",
+    ),
+    mock_mode: bool = Query(
+        False,
+        description="Explicitly return deterministic mock demo data instead of running the audio engine",
+    ),
 ) -> Union[AnalysisResponse, JobProgressEvent]:
-    """Handle audio upload and trigger chord, tablature, and default arrangement analysis."""
+    """Handle audio upload and trigger chord, beat, waveform, and optional tablature analysis."""
     if async_mode:
-        return await analyzer_service.process_audio_upload_async(file)
-    return await analyzer_service.process_audio_upload(file)
+        return await analyzer_service.process_audio_upload_async(
+            file, mode=mode, mock_mode=mock_mode
+        )
+    return await analyzer_service.process_audio_upload(
+        file, mode=mode, mock_mode=mock_mode
+    )
 
 
 @router.get(

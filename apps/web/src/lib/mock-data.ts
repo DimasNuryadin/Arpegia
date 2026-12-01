@@ -12,6 +12,38 @@ import {
   VoiceRole,
 } from "../types";
 import { computeMidiAndNoteName, generateAsciiTab } from "./tab-utils";
+import { resolveDynamicChordDiagram } from "./chord-transposer";
+
+function generateMockBeatGrid(duration: number, bpm: number, beatsPerBar = 4) {
+  const beatDuration = 60 / Math.max(40, bpm);
+  const beats: number[] = [];
+  const downbeats: number[] = [];
+  let idx = 0;
+  for (let t = 0; t < duration; t += beatDuration) {
+    const rounded = Number(t.toFixed(3));
+    beats.push(rounded);
+    if (idx % beatsPerBar === 0) {
+      downbeats.push(rounded);
+    }
+    idx++;
+  }
+  return { beats, downbeats };
+}
+
+function generateMockWaveformPeaks(numPeaks = 160, seed = 1): number[] {
+  const peaks: number[] = [];
+  for (let i = 0; i < numPeaks; i++) {
+    const pos = i / Math.max(1, numPeaks - 1);
+    const introFade = Math.min(1, pos * 12);
+    const outroFade = Math.min(1, (1 - pos) * 10);
+    const sectionWave = 0.55 + 0.3 * Math.sin(pos * Math.PI * 5 + seed);
+    const groovePulse = 0.18 * Math.abs(Math.sin(i * 0.72 + seed * 1.3));
+    const microDetail = 0.12 * Math.sin(i * 2.15 + seed * 2.7);
+    const val = (sectionWave + groovePulse + microDetail) * introFade * outroFade;
+    peaks.push(Number(Math.max(0.08, Math.min(0.98, val)).toFixed(3)));
+  }
+  return peaks;
+}
 
 function makeNote(
   id: string,
@@ -846,16 +878,7 @@ export function resolveChordDiagram(
   if (CHORD_DIAGRAM_DICTIONARY[clean]) {
     return { ...CHORD_DIAGRAM_DICTIONARY[clean], chord: chordName };
   }
-  const rootOnly = clean.split("/")[0].trim();
-  if (CHORD_DIAGRAM_DICTIONARY[rootOnly]) {
-    return { ...CHORD_DIAGRAM_DICTIONARY[rootOnly], chord: chordName };
-  }
-  return {
-    chord: chordName,
-    frets: [3, 2, 0, 0, 0, 3],
-    fingers: [2, 1, 0, 0, 0, 3],
-    base_fret: 1,
-  };
+  return resolveDynamicChordDiagram(chordName);
 }
 
 export const MOCK_ANALYSIS_RESPONSE: AnalysisResponse = {
@@ -1056,6 +1079,9 @@ export const MOCK_ANALYSIS_RESPONSE: AnalysisResponse = {
     DEFAULT_FINGERSTYLE_ARRANGEMENT,
     DEFAULT_NEO_SOUL_ARRANGEMENT,
   ],
+  ...generateMockBeatGrid(180.5, 100, 4),
+  waveform_peaks: generateMockWaveformPeaks(160, 1),
+  analysis_mode: "full",
 };
 
 export const PRESET_TRACKS: Record<string, AnalysisResponse> = {
@@ -1139,6 +1165,9 @@ export const PRESET_TRACKS: Record<string, AnalysisResponse> = {
         tempo_scale: 1.0,
       }),
     ],
+    ...generateMockBeatGrid(120.0, 92, 4),
+    waveform_peaks: generateMockWaveformPeaks(160, 2),
+    analysis_mode: "full",
   },
   "jazz-ii-v-i": {
     job_id: "job_jazz_standard_03",
@@ -1204,6 +1233,9 @@ export const PRESET_TRACKS: Record<string, AnalysisResponse> = {
       }),
       DEFAULT_FINGERSTYLE_ARRANGEMENT,
     ],
+    ...generateMockBeatGrid(144.0, 124, 4),
+    waveform_peaks: generateMockWaveformPeaks(160, 3),
+    analysis_mode: "full",
   },
 };
 

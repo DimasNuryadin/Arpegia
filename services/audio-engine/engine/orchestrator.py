@@ -42,6 +42,7 @@ ArrangementStyle = Literal[
 ]
 ExportFormat = Literal["midi", "musicxml", "ascii", "pdf"]
 VoiceRole = Literal["melody", "bass", "harmony", "percussive"]
+AnalysisMode = Literal["fast_chords", "full"]
 
 PipelineStage = Literal[
     "queued",
@@ -159,10 +160,15 @@ class ChordEvent(BaseModel):
     """Timestamped chord detection event."""
     model_config = ConfigDict(extra="ignore")
 
-    chord: str = Field(..., description="Detected chord label, e.g. 'G', 'Am'")
+    chord: str = Field(..., description="Detected chord label, e.g. 'G', 'Am', 'D/F#', 'N'")
     start_time: float = Field(..., ge=0.0, description="Start timestamp in seconds")
     end_time: float = Field(..., ge=0.0, description="End timestamp in seconds")
     confidence: float = Field(..., ge=0.0, le=1.0, description="Confidence score")
+    root: Optional[str] = Field(default=None, description="Chord root pitch class or None for 'N'")
+    quality: Optional[str] = Field(default=None, description="Chord quality label (e.g. 'maj', 'min', 'dim', 'N')")
+    bass: Optional[str] = Field(default=None, description="Optional slash-chord bass pitch class")
+    beat_index: Optional[int] = Field(default=None, ge=0, description="0-based beat index")
+    bar_number: Optional[int] = Field(default=None, ge=1, description="1-based bar number")
 
 
 class ChordImprovisation(BaseModel):
@@ -336,7 +342,7 @@ class ArrangementRequest(BaseModel):
 
 
 class AnalysisOutput(BaseModel):
-    """Strict final output schema matching Phase 1 + Phase 2 + Phase 3 contracts."""
+    """Strict final output schema matching Phase 1 + Phase 2 + Phase 3 + Chord AI contracts."""
     model_config = ConfigDict(extra="ignore")
 
     metadata: AudioMetadata
@@ -345,6 +351,10 @@ class AnalysisOutput(BaseModel):
     chord_diagrams: List[ChordDiagram] = Field(default_factory=list)
     tablature: TablatureData = Field(default_factory=TablatureData)
     arrangements: List[ArrangementVariation] = Field(default_factory=list)
+    beats: List[float] = Field(default_factory=list)
+    downbeats: List[float] = Field(default_factory=list)
+    waveform_peaks: List[float] = Field(default_factory=list)
+    analysis_mode: AnalysisMode = Field(default="fast_chords")
     pipeline_steps: Optional[List[Dict[str, Any]]] = Field(default=None)
 
 
@@ -356,11 +366,13 @@ class PipelineState(TypedDict, total=False):
     """Internal StateGraph state container."""
     file_path: str
     filename: str
+    mode: AnalysisMode
     progress_callback: Optional[Callable[[str, int, str, Optional[str]], None]]
     pipeline_steps: List[Dict[str, Any]]
     y: Any
     sr: int
     duration: float
+    waveform_peaks: List[float]
     bpm: Union[int, float]
     time_signature: str
     stem_dir: Optional[str]
@@ -369,7 +381,12 @@ class PipelineState(TypedDict, total=False):
     bass_stem: Optional[str]
     is_separated: bool
     chroma: Any
+    bass_chroma: Any
+    rms: Any
+    spectral_flatness: Any
+    chroma_hop_length: int
     beat_times: Any
+    downbeat_times: Any
     key: str
     key_confidence: float
     chords: List[Dict[str, Any]]
@@ -387,9 +404,36 @@ class PipelineState(TypedDict, total=False):
 # ============================================================================
 
 def stem_separation_node(state: PipelineState) -> Dict[str, Any]:
-    """Node 1: StemSeparationNode - Demucs 4-stem source separation and harmonic mix routing."""
+    """Node 1: StemSeparationNode - Demucs separation in 'full' mode; fast HPSS bypass in 'fast_chords' mode."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
+    mode = state.get("mode", "fast_chords")
+    file_path = state["file_path"]
+
+    if mode != "full":
+        skip_detail = "Skipped Demucs in fast_chords mode (using fast HPSS harmonic isolation)"
+        safe_emit_progress(
+            cb,
+            stage="separating_stems",
+            percent=25,
+            message="Using fast HPSS harmonic separation",
+            detail=skip_detail,
+        )
+        steps = update_step_telemetry(
+            steps,
+            stage="separating_stems",
+            status="skipped",
+            progress_percent=100,
+            detail=skip_detail,
+        )
+        return {
+            "guitar_stem": file_path,
+            "harmonic_mix": file_path,
+            "bass_stem": file_path,
+            "stem_dir": None,
+            "is_separated": False,
+            "pipeline_steps": steps,
+        }
 
     # Milestone 1: 10%
     safe_emit_progress(
@@ -407,16 +451,15 @@ def stem_separation_node(state: PipelineState) -> Dict[str, Any]:
         detail="Isolating guitar and bass tracks...",
     )
 
-    file_path = state["file_path"]
     separator = DemucsStemSeparator()
     sep_result = separator.separate(file_path)
 
     is_sep = bool(sep_result.get("is_separated", False))
     stem_status = "completed" if is_sep else "skipped"
     stem_detail = (
-        "Demucs 4-stem separation performed (status='completed')"
+        "Demucs stem separation performed (status='completed')"
         if is_sep
-        else "Demucs 4-stem separation fast-skipped (status='skipped')"
+        else "Demucs stem separation fast-skipped (status='skipped')"
     )
 
     # Milestone 2: 25%
@@ -446,7 +489,7 @@ def stem_separation_node(state: PipelineState) -> Dict[str, Any]:
 
 
 def audio_loader_node(state: PipelineState) -> Dict[str, Any]:
-    """Node 2: AudioLoaderNode - Loads audio file, extracts duration and basic stats."""
+    """Node 2: AudioLoaderNode - Loads audio file (with imageio-ffmpeg fallback), computes duration and waveform peaks."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
 
@@ -456,14 +499,14 @@ def audio_loader_node(state: PipelineState) -> Dict[str, Any]:
         stage="detecting_key_tempo",
         percent=30,
         message="Analyzing audio signal, tempo, and musical key...",
-        detail="Loading audio waveform and analyzing audio signal...",
+        detail="Loading audio waveform and computing waveform peaks...",
     )
     steps = update_step_telemetry(
         steps,
         stage="detecting_key_tempo",
         status="in_progress",
         progress_percent=25,
-        detail="Loading audio waveform and analyzing audio signal...",
+        detail="Loading audio waveform and computing waveform peaks...",
     )
 
     file_path = state["file_path"]
@@ -478,17 +521,20 @@ def audio_loader_node(state: PipelineState) -> Dict[str, Any]:
     if duration <= 0:
         raise ValueError(f"Audio file '{filename}' has zero duration.")
 
+    waveform_peaks = processor.compute_waveform_peaks(y, n_points=240)
+
     return {
         "filename": filename,
         "y": y,
         "sr": sr,
         "duration": round(duration, 2),
+        "waveform_peaks": waveform_peaks,
         "pipeline_steps": steps,
     }
 
 
 def key_and_tempo_node(state: PipelineState) -> Dict[str, Any]:
-    """Node 3: KeyAndTempoNode - Computes BPM, beat grid, and detects musical key."""
+    """Node 3: KeyAndTempoNode - Runs HPSS, guarded beat/downbeat tracking, dual-band CQT chroma, and key detection."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
 
@@ -497,25 +543,38 @@ def key_and_tempo_node(state: PipelineState) -> Dict[str, Any]:
     duration = state.get("duration", 0.0)
 
     processor = AudioProcessor(sample_rate=sr)
-    bpm, beat_frames, beat_times = processor.detect_beats(y, sr)
-    time_sig = processor.estimate_time_signature(y, sr)
 
-    # Route harmonic_mix to key and chord detection if source separation occurred
+    # Route harmonic_mix to key and chord detection if Demucs separation occurred
     harmonic_mix_path = state.get("harmonic_mix")
     chroma_y, chroma_sr = y, sr
     if harmonic_mix_path and state.get("is_separated") and os.path.exists(harmonic_mix_path):
         try:
-            y_harm, sr_harm = processor.load_audio(harmonic_mix_path)
-            if y_harm is not None and len(y_harm) > 0:
-                chroma_y, chroma_sr = y_harm, sr_harm
+            y_sep, sr_sep = processor.load_audio(harmonic_mix_path)
+            if y_sep is not None and len(y_sep) > 0:
+                chroma_y, chroma_sr = y_sep, sr_sep
         except Exception:
             chroma_y, chroma_sr = y, sr
 
-    # Extract chromagram for key and chord detection from harmonic signal
-    chroma = processor.extract_chromagram(chroma_y, chroma_sr, method="cqt")
+    # Run HPSS on audio to isolate harmonic content (for dual-band CQT) and percussive transients (for beat grid)
+    y_harm, y_perc = processor.separate_harmonic_percussive(y, sr, margin=(1.0, 5.0))
+    if state.get("is_separated") and chroma_y is not y:
+        y_harm_chroma, _ = processor.separate_harmonic_percussive(chroma_y, chroma_sr, margin=(1.0, 5.0))
+    else:
+        y_harm_chroma = y_harm
+
+    bpm, beat_frames, beat_times = processor.detect_beats(y, sr, y_percussive=y_perc)
+    time_sig = processor.estimate_time_signature(y, sr)
+    downbeat_times = processor.detect_downbeats(
+        beat_times, y=y_perc, sr=sr, time_signature=time_sig
+    )
+
+    # Extract dual-band CQT chromagram (Harmonic C3-B5 + Bass C1-B2) + RMS & spectral flatness
+    dual = processor.extract_dual_band_chroma(y_harm_chroma, chroma_sr, y_full=y)
+    harmonic_chroma = dual["harmonic_chroma"]
+    bass_chroma = dual["bass_chroma"]
 
     key_detector = KeyDetector()
-    key_result = key_detector.detect_key_from_chroma(chroma)
+    key_result = key_detector.detect_key_from_chroma(harmonic_chroma + 0.35 * bass_chroma)
 
     # Format BPM cleanly as integer for consistent UI and API schema contract
     formatted_bpm = max(1, int(round(bpm)))
@@ -541,8 +600,13 @@ def key_and_tempo_node(state: PipelineState) -> Dict[str, Any]:
     return {
         "bpm": formatted_bpm,
         "time_signature": time_sig,
-        "chroma": chroma,
+        "chroma": harmonic_chroma,
+        "bass_chroma": bass_chroma,
+        "rms": dual["rms"],
+        "spectral_flatness": dual["spectral_flatness"],
+        "chroma_hop_length": dual["hop_length"],
         "beat_times": beat_times,
+        "downbeat_times": downbeat_times,
         "key": key_result["key"],
         "key_confidence": key_result["confidence"],
         "pipeline_steps": steps,
@@ -550,7 +614,7 @@ def key_and_tempo_node(state: PipelineState) -> Dict[str, Any]:
 
 
 def chord_detection_node(state: PipelineState) -> Dict[str, Any]:
-    """Node 4: ChordDetectionNode - Segments chromagram and matches chord templates."""
+    """Node 4: ChordDetectionNode - HMM/Viterbi chord detection with dual-band CQT, key prior, and slash chords."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
 
@@ -560,25 +624,40 @@ def chord_detection_node(state: PipelineState) -> Dict[str, Any]:
         stage="detecting_chords",
         percent=45,
         message="Recognizing chord progression and voicings...",
-        detail="Segmenting chromagram and matching guitar chord templates...",
+        detail="Running HMM/Viterbi chord decoding with dual-band CQT and key prior...",
     )
     steps = update_step_telemetry(
         steps,
         stage="detecting_chords",
         status="in_progress",
         progress_percent=25,
-        detail="Segmenting chromagram and matching guitar chord templates...",
+        detail="Running HMM/Viterbi chord decoding with dual-band CQT and key prior...",
     )
 
     chroma = state["chroma"]
+    bass_chroma = state.get("bass_chroma")
+    rms = state.get("rms")
+    spectral_flatness = state.get("spectral_flatness")
+    chroma_hop_length = state.get("chroma_hop_length")
     duration = state["duration"]
     beat_times = state.get("beat_times")
+    downbeat_times = state.get("downbeat_times")
+    key_str = state.get("key")
+    time_signature = state.get("time_signature", "4/4")
+    sr = state.get("sr", 22050)
 
-    chord_detector = ChordDetector()
+    chord_detector = ChordDetector(sample_rate=sr)
     chords = chord_detector.detect_chords(
         chromagram=chroma,
         duration=duration,
         beat_times=beat_times,
+        bass_chroma=bass_chroma,
+        rms=rms,
+        spectral_flatness=spectral_flatness,
+        key=key_str,
+        downbeats=downbeat_times,
+        hop_length=chroma_hop_length,
+        time_signature=time_signature,
     )
 
     return {"chords": chords, "pipeline_steps": steps}
@@ -635,9 +714,28 @@ def chord_diagram_node(state: PipelineState) -> Dict[str, Any]:
 
 
 def tab_transcription_node(state: PipelineState) -> Dict[str, Any]:
-    """Node 7: TabTranscriptionNode - Transcribes notes, solves fretboard path, builds measures and ASCII tab."""
+    """Node 7: TabTranscriptionNode - Runs full transcription in 'full' mode; skipped in 'fast_chords' mode."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
+    mode = state.get("mode", "fast_chords")
+
+    if mode != "full":
+        skip_detail = "Skipped full tablature transcription in fast_chords mode"
+        safe_emit_progress(
+            cb,
+            stage="transcribing_tablature",
+            percent=85,
+            message="Fast chord mode complete (tablature skipped)",
+            detail=skip_detail,
+        )
+        steps = update_step_telemetry(
+            steps,
+            stage="transcribing_tablature",
+            status="skipped",
+            progress_percent=100,
+            detail=skip_detail,
+        )
+        return {"tablature": TablatureData().model_dump(), "pipeline_steps": steps}
 
     # Milestone 7: 65%
     safe_emit_progress(
@@ -708,9 +806,32 @@ def tab_transcription_node(state: PipelineState) -> Dict[str, Any]:
 
 
 def arrangement_generator_node(state: PipelineState) -> Dict[str, Any]:
-    """Node 8: ArrangementGeneratorNode - Synthesizes default Fingerstyle solo arrangement (Phase 3)."""
+    """Node 8: ArrangementGeneratorNode - Synthesizes default Fingerstyle arrangement in 'full' mode."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
+    mode = state.get("mode", "fast_chords")
+
+    if mode != "full":
+        skip_detail = "Skipped full arrangement synthesis in fast_chords mode"
+        safe_emit_progress(
+            cb,
+            stage="generating_arrangement",
+            percent=95,
+            message="Finalizing fast chord analysis...",
+            detail=skip_detail,
+        )
+        steps = update_step_telemetry(
+            steps,
+            stage="generating_arrangement",
+            status="skipped",
+            progress_percent=100,
+            detail=skip_detail,
+        )
+        return {
+            "arrangements": [],
+            "chord_diagrams": list(state.get("chord_diagrams") or []),
+            "pipeline_steps": steps,
+        }
 
     # Milestone 9: 90%
     safe_emit_progress(
@@ -754,7 +875,7 @@ def arrangement_generator_node(state: PipelineState) -> Dict[str, Any]:
     existing_diagrams = list(state.get("chord_diagrams") or [])
     seen_chords = {d.get("chord") for d in existing_diagrams if d.get("chord")}
     for c_sym in default_fingerstyle.get("chords_used", []):
-        if c_sym and c_sym not in seen_chords:
+        if c_sym and c_sym != "N" and c_sym not in seen_chords:
             seen_chords.add(c_sym)
             existing_diagrams.append(voicing_gen.get_chord_diagram(c_sym))
 
@@ -769,17 +890,33 @@ def output_validator_node(state: PipelineState) -> Dict[str, Any]:
     """Node 9: OutputValidatorNode - Validates schema, compiles final payload, and emits completion."""
     cb = state.get("progress_callback")
     steps = state.get("pipeline_steps")
+    mode: AnalysisMode = state.get("mode", "fast_chords")
 
     arrangements = state.get("arrangements") or []
     arr_count = len(arrangements)
-    arr_detail = f"Synthesized {arr_count} playable arrangement variation(s)"
-    steps = update_step_telemetry(
-        steps,
-        stage="generating_arrangement",
-        status="completed",
-        progress_percent=100,
-        detail=arr_detail,
+    if mode == "full":
+        arr_detail = f"Synthesized {arr_count} playable arrangement variation(s)"
+        steps = update_step_telemetry(
+            steps,
+            stage="generating_arrangement",
+            status="completed",
+            progress_percent=100,
+            detail=arr_detail,
+        )
+
+    raw_beats = state.get("beat_times")
+    beats_list = (
+        [round(float(t), 3) for t in raw_beats]
+        if raw_beats is not None and len(raw_beats) > 0
+        else []
     )
+    raw_downbeats = state.get("downbeat_times")
+    downbeats_list = (
+        [round(float(t), 3) for t in raw_downbeats]
+        if raw_downbeats is not None and len(raw_downbeats) > 0
+        else []
+    )
+    waveform_peaks = list(state.get("waveform_peaks") or [])
 
     payload = {
         "metadata": {
@@ -794,6 +931,10 @@ def output_validator_node(state: PipelineState) -> Dict[str, Any]:
         "chord_diagrams": state.get("chord_diagrams") or [],
         "tablature": state.get("tablature") or {},
         "arrangements": arrangements,
+        "beats": beats_list,
+        "downbeats": downbeats_list,
+        "waveform_peaks": waveform_peaks,
+        "analysis_mode": mode,
         "pipeline_steps": steps,
     }
 
@@ -803,7 +944,11 @@ def output_validator_node(state: PipelineState) -> Dict[str, Any]:
     output_dict["pipeline_steps"] = steps
 
     # Milestone 10: 100% completed
-    completed_detail = f"Audio analysis complete with {arr_count} arrangement(s) ready"
+    completed_detail = (
+        f"Fast chord analysis complete ({len(state['chords'])} chords)"
+        if mode == "fast_chords"
+        else f"Audio analysis complete with {arr_count} arrangement(s) ready"
+    )
     safe_emit_progress(
         cb,
         stage="completed",
@@ -861,24 +1006,28 @@ def run_pipeline(
     progress_callback: Optional[Callable[[str, int, str, Optional[str]], None]] = None,
     styles: Optional[List[str]] = None,
     file_path: Optional[str] = None,
+    mode: AnalysisMode = "fast_chords",
     **kwargs: Any,
 ) -> Dict[str, Any]:
-    """Execute the full audio analysis pipeline with real-time stage progress reporting.
+    """Execute the audio analysis pipeline in 'fast_chords' (< 5s) or 'full' mode.
 
     Args:
-        audio_path: Path to MP3/WAV audio file.
+        audio_path: Path to MP3/WAV/FLAC/M4A/OGG audio file.
         filename: Original file name or display name (defaults to 'upload.mp3').
         progress_callback: Optional callback invoked across pipeline milestones:
             callback(stage: str, progress_percent: int, message: str, detail: Optional[str])
         styles: Optional list of guitar styles for improvisation (e.g. ['Neo Soul']).
         file_path: Backward-compatible alias for audio_path.
+        mode: 'fast_chords' (default, skips Demucs & pyin tab transcription) or 'full'.
 
     Returns:
-        Clean, serialized dictionary matching the Phase 1, Phase 2, Phase 3 & Phase 4 output specifications.
+        Clean, serialized dictionary matching the Phase 1-4 + Chord AI output specifications.
     """
     target_path = audio_path or file_path or kwargs.get("path")
     if not target_path:
         raise ValueError("Audio path must be provided to run_pipeline.")
+
+    resolved_mode: AnalysisMode = "full" if str(mode).lower() == "full" else "fast_chords"
 
     # Backward compatibility: if styles was passed positionally as 2nd arg: run_pipeline(path, ["Neo Soul"])
     if isinstance(filename, list):
@@ -903,6 +1052,7 @@ def run_pipeline(
     initial_state: PipelineState = {
         "file_path": target_path,
         "filename": resolved_filename,
+        "mode": resolved_mode,
         "styles": styles if styles is not None else ["Neo Soul"],
         "progress_callback": progress_callback,
         "pipeline_steps": initial_steps,

@@ -13,8 +13,16 @@ import {
 import {
   computeMidiAndNoteName,
   midiToFrequency,
+  midiToNoteName,
+  parseNoteNameToMidi,
   resolveNoteVoice,
 } from "./tab-utils";
+import {
+  buildChordMidiNotes,
+  chordDiagramToMidiNotes,
+  parseChordSymbol,
+  resolveDynamicChordDiagram,
+} from "./chord-transposer";
 
 export type GuitarInstrumentType =
   | "acoustic_guitar_steel"
@@ -186,41 +194,33 @@ const NOTE_FREQS: Record<string, number> = {
   B5: 987.77,
 };
 
-// Standard guitar chords to chord tones
-const CHORD_NOTES: Record<string, string[]> = {
-  G: ["G2", "B3", "D4", "G4"],
-  "D/F#": ["F#2", "A3", "D4", "F#4"],
-  Em: ["E2", "B2", "E3", "G3", "B3", "E4"],
-  Em7: ["E2", "G3", "B3", "D4", "G4"],
-  Cmaj7: ["C3", "E3", "G3", "B3", "E4"],
-  Bm7: ["B2", "F#3", "A3", "D4"],
-  Am9: ["A2", "C3", "E3", "G3", "B3"],
-  Am7: ["A2", "E3", "G3", "C4", "E4"],
-  D7sus4: ["D3", "G3", "A3", "C4"],
-  D7: ["D3", "F#3", "A3", "C4"],
-  D: ["D3", "A3", "D4", "F#4"],
-  C: ["C3", "E3", "G3", "C4", "E4"],
-  "G/B": ["B2", "D3", "G3", "D4"],
-  Fadd9: ["F2", "C3", "F3", "A3", "G4"],
-  Dm7: ["D3", "F3", "A3", "C4"],
-  G7sus4: ["G2", "C3", "D3", "F3", "C4"],
-  Gmaj7: ["G2", "D3", "F#3", "B3", "D4"],
-  "G6/9": ["G2", "B3", "E4", "A4"],
-  Gmaj9: ["G2", "F#3", "B3", "D4", "A4"],
-  Cadd9: ["C3", "E3", "G3", "D4"],
-  "Gmaj7#11": ["G2", "B3", "C#4", "F#4"],
-  Em9: ["E2", "B3", "D4", "F#4", "G4"],
-  Em11: ["E2", "G3", "D4", "A4"],
-  Cmaj9: ["C3", "B3", "D4", "E4"],
-  "C6/9": ["C3", "E3", "A3", "D4"],
-  Cm7: ["C3", "D#3", "G3", "A#3"],
-  F7: ["F2", "A3", "C4", "D#4"],
-  Bbmaj7: ["A#2", "D3", "F3", "A3"],
-  Ebmaj7: ["D#3", "G3", "A#3", "D4"],
-  "Am7(b5)": ["A2", "C3", "D#3", "G3"],
-  "D7(b9)": ["D3", "F#3", "C4", "D#4"],
-  Gm7: ["G2", "A#3", "D4", "F4"],
-};
+/**
+ * Dynamically resolve any chord symbol (all 12 roots × qualities & slash chords)
+ * to scientific guitar note names using resolveDynamicChordDiagram + music-theory interval fallback.
+ * Returns an empty array for "N" (no-chord / silence) or unparseable symbols.
+ */
+export function resolveChordPlayNotes(chordName: string): string[] {
+  const parsed = parseChordSymbol(chordName);
+  if (!parsed) return [];
+
+  const diagram = resolveDynamicChordDiagram(chordName);
+  let midis = chordDiagramToMidiNotes(diagram);
+
+  // If the chord specifies a slash bass note that the guitar diagram couldn't place on the lowest string,
+  // fall back to the exact music-theory interval voicing with accurate bass pitch class.
+  if (parsed.bassIndex !== null && midis.length > 0) {
+    const lowestPc = midis[0] % 12;
+    if (lowestPc !== parsed.bassIndex) {
+      midis = buildChordMidiNotes(chordName);
+    }
+  }
+
+  if (midis.length === 0) {
+    midis = buildChordMidiNotes(chordName);
+  }
+
+  return midis.map((m) => midiToNoteName(m));
+}
 
 export interface TabPlaybackOptions {
   speed?: number; // 0.5, 0.75, 1.0, 1.25
@@ -890,6 +890,11 @@ export class GuitarAudioEngine {
       freq = midiToFrequency(noteTarget);
     } else if (NOTE_FREQS[noteTarget]) {
       freq = NOTE_FREQS[noteTarget];
+    } else {
+      const parsedMidi = parseNoteNameToMidi(noteTarget, -1);
+      if (parsedMidi >= 0) {
+        freq = midiToFrequency(parsedMidi);
+      }
     }
 
     const baseGain =
@@ -912,15 +917,14 @@ export class GuitarAudioEngine {
    * and sqrt(N) polyphonic gain scaling.
    */
   public playChord(chordName: string, duration = 2.0) {
+    const notes = resolveChordPlayNotes(chordName);
     const ctx = this.initCtx();
     if (!ctx) return;
 
     this.fadeOutActiveChord(CHORD_SOFT_RELEASE_SEC);
 
-    const baseName = chordName.trim().split(" ")[0];
-    const notes =
-      CHORD_NOTES[chordName] ||
-      CHORD_NOTES[baseName] || ["G2", "D3", "G3", "B3"];
+    // Skip cleanly for "N" (no-chord / silence) or unrecognized symbols
+    if (notes.length === 0) return;
 
     const now = ctx.currentTime;
     notes.forEach((noteName, idx) => {

@@ -1,4 +1,5 @@
 import {
+  AnalysisMode,
   AnalysisResponse,
   ArrangementRequest,
   ArrangementVariation,
@@ -40,6 +41,7 @@ export interface AnalyzeOptions {
   onProgressEvent?: (event: JobProgressEvent) => void;
   onTransportChange?: (transport: TransportType) => void;
   mockMode?: boolean;
+  mode?: AnalysisMode;
   pollIntervalMs?: number;
 }
 
@@ -162,8 +164,8 @@ export class ArpegiaApiClient {
       tuning: DEFAULT_GUITAR_TUNING,
       capo: 0,
       difficulty: "Beginner",
-      measures: MOCK_ANALYSIS_RESPONSE.tablature.measures,
-      ascii_tab: MOCK_ANALYSIS_RESPONSE.tablature.ascii_tab,
+      measures: [],
+      ascii_tab: "",
     };
     const tablature = this.normalizeTablature(rawTablature);
 
@@ -182,6 +184,12 @@ export class ArpegiaApiClient {
       chord_diagrams,
       tablature,
       arrangements,
+      beats: Array.isArray(data.beats) ? data.beats : undefined,
+      downbeats: Array.isArray(data.downbeats) ? data.downbeats : undefined,
+      waveform_peaks: Array.isArray(data.waveform_peaks)
+        ? data.waveform_peaks
+        : undefined,
+      analysis_mode: data.analysis_mode,
     };
   }
 
@@ -244,32 +252,44 @@ export class ArpegiaApiClient {
   }
 
   /**
-   * POST /api/v1/analyze?async_mode=true
-   * Phase 4 Dual-Transport Audio Analysis (WebSocket + HTTP Polling Fallback)
+   * POST /api/v1/analyze?async_mode=true&mode=fast_chords|full
+   * Phase 4 Dual-Transport Audio Analysis (WebSocket + HTTP Polling Fallback).
+   * Strictly surfaces real backend errors without silently falling back to mock data.
    */
   async analyzeAudio(
     file: File,
     options?: AnalyzeOptions
   ): Promise<AnalysisResponse> {
+    const mode: AnalysisMode = options?.mode ?? "fast_chords";
     const envMock = process.env.NEXT_PUBLIC_USE_MOCK === "true";
     const isMock = options?.mockMode ?? envMock;
 
     if (isMock) {
       options?.onTransportChange?.("mock");
-      return this.simulateMockPipeline(file, options);
+      return this.simulateMockPipeline(file, { ...options, mode });
     }
 
+    const controller = new AbortController();
+    const timeoutMs = mode === "full" ? 120000 : 60000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
-      options?.onProgress?.(5, "Uploading audio to neural backend...");
+      options?.onProgress?.(
+        5,
+        mode === "fast_chords"
+          ? "Mengunggah audio ke Chord AI (Fast Mode)..."
+          : "Mengunggah audio ke pipeline lengkap (Full Mode)..."
+      );
 
       const formData = new FormData();
       formData.append("file", file);
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 60000);
-
-      // Async upload request targeting POST /api/v1/analyze?async_mode=true
-      const uploadUrl = `${this.analyzeUrl}?async_mode=true`;
+      // Async upload request targeting POST /api/v1/analyze?async_mode=true&mode=...
+      const query = new URLSearchParams({
+        async_mode: "true",
+        mode,
+      });
+      const uploadUrl = `${this.analyzeUrl}?${query.toString()}`;
       const response = await fetch(uploadUrl, {
         method: "POST",
         body: formData,
@@ -279,11 +299,19 @@ export class ArpegiaApiClient {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        let errDetail = `${response.status}: ${response.statusText}`;
+        let errDetail = `${response.status} ${response.statusText}`;
         try {
           const errJson = await response.json();
           if (errJson?.error?.message) {
             errDetail = errJson.error.message;
+          } else if (
+            errJson?.detail &&
+            typeof errJson.detail === "object" &&
+            "message" in errJson.detail
+          ) {
+            errDetail = String(
+              (errJson.detail as { message: unknown }).message
+            );
           } else if (errJson?.detail) {
             errDetail =
               typeof errJson.detail === "string"
@@ -291,9 +319,9 @@ export class ArpegiaApiClient {
                 : JSON.stringify(errJson.detail);
           }
         } catch {
-          // ignore parse error
+          // ignore JSON parse errors
         }
-        throw new Error(`Backend returned ${errDetail}`);
+        throw new Error(`Analisis gagal (HTTP ${response.status}): ${errDetail}`);
       }
 
       const data = await response.json();
@@ -306,7 +334,10 @@ export class ArpegiaApiClient {
         Array.isArray(data.chords)
       ) {
         options?.onTransportChange?.("sync");
-        const normalized = this.normalizeResponse(data as AnalysisResponse);
+        const normalized = this.normalizeResponse({
+          ...(data as AnalysisResponse),
+          analysis_mode: (data as AnalysisResponse).analysis_mode ?? mode,
+        });
         const syncEvent = this.buildCompletedProgressEvent(
           normalized.job_id || `job_${Date.now()}`,
           normalized
@@ -319,7 +350,7 @@ export class ArpegiaApiClient {
       // Asynchronous streaming mode: parse job_id and initial progress
       const jobId = data.job_id;
       if (!jobId) {
-        throw new Error("Invalid async response from backend: missing job_id");
+        throw new Error("Respons backend tidak valid: job_id tidak ditemukan.");
       }
 
       const initialEvent: JobProgressEvent = data.steps
@@ -336,21 +367,29 @@ export class ArpegiaApiClient {
         initialEvent
       );
 
-      return await this.trackJobProgress(jobId, initialEvent, options);
+      const tracked = await this.trackJobProgress(jobId, initialEvent, options);
+      return {
+        ...tracked,
+        analysis_mode: tracked.analysis_mode ?? mode,
+      };
     } catch (err: unknown) {
-      const errorMsg =
-        err instanceof Error ? err.message : "Failed to connect to backend";
-      console.warn(
-        `[Arpegia API] Backend request failed (${errorMsg}). Falling back to studio mock simulation.`,
-        err
-      );
-
-      options?.onTransportChange?.("mock");
-      return this.simulateMockPipeline(
-        file,
-        options,
-        `Backend offline (${errorMsg}). Used AI Studio Simulation.`
-      );
+      clearTimeout(timeoutId);
+      if (err instanceof Error && err.name === "AbortError") {
+        throw new Error(
+          `Permintaan analisis timeout setelah ${Math.round(
+            timeoutMs / 1000
+          )} detik. Pastikan server backend aktif lalu coba lagi.`
+        );
+      }
+      if (err instanceof TypeError) {
+        throw new Error(
+          `Tidak dapat terhubung ke server backend (${this.httpBaseUrl}). Periksa apakah API aktif atau buka Demo Mode.`
+        );
+      }
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error("Gagal menganalisis audio pada server backend.");
     }
   }
 
@@ -982,6 +1021,7 @@ export class ArpegiaApiClient {
       const completedResult: AnalysisResponse = {
         ...MOCK_ANALYSIS_RESPONSE,
         job_id: jobId,
+        analysis_mode: options?.mode ?? "fast_chords",
         metadata: {
           ...MOCK_ANALYSIS_RESPONSE.metadata,
           filename: file.name || "uploaded_audio.mp3",
