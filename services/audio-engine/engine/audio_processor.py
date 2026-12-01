@@ -407,7 +407,7 @@ class AudioProcessor:
         except Exception:
             tuning = 0.0
 
-        # 1. Harmonic Chroma: C3–B5 (130.8 Hz – 1046.5 Hz), 36 bins/octave, log-compressed + temporal median filter
+        # 1. Harmonic Chroma: C3–B5 (130.8 Hz – 1046.5 Hz), 36 bins/octave, sqrt-compressed + temporal median filter
         try:
             c_harm = librosa.feature.chroma_cqt(
                 y=y_harmonic,
@@ -429,7 +429,8 @@ class AudioProcessor:
                 norm=None,
             )
 
-        c_harm = np.log1p(10.0 * np.maximum(c_harm, 0.0))
+        # Light sqrt compression preserves triad dynamics and stops bleed/overtones from flattening into 7th extensions
+        c_harm = np.sqrt(np.maximum(c_harm, 0.0))
         if c_harm.shape[1] >= 5:
             c_harm = median_filter(c_harm, size=(1, 7))
 
@@ -457,7 +458,7 @@ class AudioProcessor:
                 n_chroma=12,
                 norm=None,
             )
-            c_bass = np.log1p(10.0 * np.maximum(c_bass, 0.0))
+            c_bass = np.sqrt(np.maximum(c_bass, 0.0))
             if c_bass.shape[1] >= 5:
                 c_bass = median_filter(c_bass, size=(1, 7))
         except Exception:
