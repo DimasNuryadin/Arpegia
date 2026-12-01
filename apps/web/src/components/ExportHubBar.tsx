@@ -118,20 +118,20 @@ export function ExportHubBar({
               onClick={() => handleTriggerExport(format)}
               className="group flex flex-col justify-between p-2.5 rounded-lg bg-surface border border-border-subtle hover:border-border-strong hover:bg-elevated transition-colors text-left cursor-pointer active:scale-[0.98]"
             >
-              <div className="flex items-center justify-between w-full gap-1">
-                <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-between w-full gap-1 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
                   {isBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500" aria-hidden="true" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500 flex-shrink-0" aria-hidden="true" />
                   ) : isDone ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                    <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" aria-hidden="true" />
                   ) : (
-                    <Icon className="w-3.5 h-3.5 text-ink-secondary group-hover:text-ink-primary" aria-hidden="true" />
+                    <Icon className="w-3.5 h-3.5 text-ink-secondary group-hover:text-ink-primary flex-shrink-0" aria-hidden="true" />
                   )}
-                  <span className="text-xs font-mono font-semibold text-ink-primary">
+                  <span className="text-xs font-mono font-semibold text-ink-primary truncate">
                     {format.toUpperCase()}
                   </span>
                 </div>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-inset text-ink-muted border border-border-subtle">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-inset text-ink-muted border border-border-subtle flex-shrink-0">
                   {badge}
                 </span>
               </div>

@@ -126,7 +126,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
             role="tab"
             aria-selected={activeSubTab === "tuner"}
             onClick={() => setActiveSubTab("tuner")}
-            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 min-w-0 ${
               activeSubTab === "tuner"
                 ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
                 : "text-ink-secondary hover:text-ink-primary border border-transparent"
@@ -148,7 +148,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
             role="tab"
             aria-selected={activeSubTab === "chord"}
             onClick={() => setActiveSubTab("chord")}
-            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 min-w-0 ${
               activeSubTab === "chord"
                 ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
                 : "text-ink-secondary hover:text-ink-primary border border-transparent"
@@ -167,7 +167,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
         </div>
 
         {/* Global Live Mic Controls & Indicator */}
-        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 w-full sm:w-auto">
           <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
             {isMicActive ? (
               <span className="relative flex h-2 w-2">

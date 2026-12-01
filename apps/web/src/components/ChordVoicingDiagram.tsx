@@ -138,13 +138,13 @@ export function ChordVoicingDiagram({
             : "flex-col sm:flex-row lg:flex-col xl:flex-row gap-4 p-3"
         }`}
       >
-        <div className="relative flex-shrink-0">
+        <div className="relative flex-shrink-0 max-w-full">
           <svg
             width={svgWidth}
             height={svgHeight}
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-            className={`select-none overflow-visible ${
-              compact ? "w-[196px] h-auto" : ""
+            className={`select-none overflow-visible max-w-full h-auto ${
+              compact ? "w-[196px]" : ""
             }`}
             role="img"
             aria-label={`Guitar chord diagram for ${currentDiagram.chord}`}
@@ -296,7 +296,7 @@ export function ChordVoicingDiagram({
         </div>
 
         {/* Voicing Breakdown */}
-        <div className="flex-1 w-full space-y-2 text-xs font-mono">
+        <div className="flex-1 w-full min-w-0 space-y-2 text-xs font-mono">
           <div className="flex items-center justify-between border-b border-border-subtle pb-2">
             <span className="text-ink-muted">Chord</span>
             <span className="text-lg font-bold text-ink-primary">

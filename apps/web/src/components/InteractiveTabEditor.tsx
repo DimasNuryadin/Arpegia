@@ -356,7 +356,7 @@ export function InteractiveTabEditor({
                 {getVoiceLabel(voice)}
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
               {VOICE_ROLES.map((r) => {
                 const isSelected = voice === r;
                 return (

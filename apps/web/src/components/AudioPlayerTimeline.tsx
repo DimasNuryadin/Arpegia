@@ -330,7 +330,7 @@ export function AudioPlayerTimeline({
       {/* Player Top Controls Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-border-subtle">
         {/* Left: Transport + Active Chord */}
-        <div className="flex items-center justify-between sm:justify-start gap-3 w-full lg:w-auto">
+        <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 sm:gap-3 w-full lg:w-auto">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -552,7 +552,7 @@ export function AudioPlayerTimeline({
         </div>
 
         {/* Quick Balance Presets */}
-        <div className="flex items-center gap-1.5 text-[11px] font-mono">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
           <span className="text-ink-muted mr-1 hidden md:inline">Balance:</span>
           <button
             type="button"
@@ -626,7 +626,7 @@ export function AudioPlayerTimeline({
           onTouchMove={handleScrubberTouch}
           className="relative h-11 bg-inset rounded-lg overflow-hidden cursor-pointer border border-border-subtle hover:border-border-strong touch-none select-none"
         >
-          <div className="absolute inset-0 flex items-center justify-between px-2 gap-[2px] pointer-events-none">
+          <div className="absolute inset-0 flex items-center justify-between px-2 gap-px sm:gap-[2px] pointer-events-none">
             {Array.from({ length: 90 }).map((_, i) => {
               const rawHeight = 18 + Math.sin(i * 0.3) * 34 + (i % 5) * 7;
               const height = Math.round(Math.min(92, Math.max(20, rawHeight)));

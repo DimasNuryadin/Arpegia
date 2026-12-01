@@ -27,7 +27,7 @@ export default function ArrangementsPage() {
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Header Overview Card */}
       <div className="studio-card rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 font-mono">
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/12 border border-emerald-600/25 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
               <Layers className="h-4 w-4" aria-hidden="true" />

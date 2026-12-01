@@ -92,6 +92,8 @@ html {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   -webkit-text-size-adjust: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 [id] {
@@ -106,10 +108,11 @@ html {
 
 body {
   min-height: 100dvh;
+  max-width: 100%;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 160ms ease, color 160ms ease;
 }
 
@@ -171,16 +174,18 @@ select,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Safe area helpers for standalone PWA */
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
-}
-.px-safe {
-  padding-left: env(safe-area-inset-left, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
+/* Safe area helpers for standalone PWA (layered so they never unexpectedly clobber container padding; apply on outer safe-area wrappers) */
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .px-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
 }
 
 /* Reduced motion compliance */

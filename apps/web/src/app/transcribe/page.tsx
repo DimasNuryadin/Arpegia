@@ -136,47 +136,47 @@ export default function TranscribePage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
             <Link
               href="/splitter"
-              className="studio-card flex items-center justify-between p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer"
+              className="studio-card flex items-center justify-between gap-3 p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer min-w-0"
             >
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 min-w-0">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-sky-600 dark:text-sky-400 font-semibold block">
                   Stem Separation
                 </span>
-                <span className="text-xs font-mono font-medium text-ink-primary block">
+                <span className="text-xs font-mono font-medium text-ink-primary block truncate">
                   Separate Guitar &amp; Vocals
                 </span>
               </div>
-              <Sliders className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+              <Sliders className="w-4 h-4 flex-shrink-0 text-sky-600 dark:text-sky-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
             </Link>
 
             <Link
               href="/tab-score"
-              className="studio-card flex items-center justify-between p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer"
+              className="studio-card flex items-center justify-between gap-3 p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer min-w-0"
             >
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 min-w-0">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-semibold block">
                   AlphaTab Studio
                 </span>
-                <span className="text-xs font-mono font-medium text-ink-primary block">
+                <span className="text-xs font-mono font-medium text-ink-primary block truncate">
                   View Multi-Bar Sheet Score
                 </span>
               </div>
-              <Music2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+              <Music2 className="w-4 h-4 flex-shrink-0 text-emerald-600 dark:text-emerald-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
             </Link>
 
             <Link
               href="/arrangements"
-              className="studio-card flex items-center justify-between p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer"
+              className="studio-card flex items-center justify-between gap-3 p-3.5 rounded-xl hover:border-border-strong transition-colors group cursor-pointer min-w-0"
             >
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 min-w-0">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold block">
                   Fingerstyle Variations
                 </span>
-                <span className="text-xs font-mono font-medium text-ink-primary block">
+                <span className="text-xs font-mono font-medium text-ink-primary block truncate">
                   Create Solo Arrangements
                 </span>
               </div>
-              <Layers className="w-4 h-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+              <Layers className="w-4 h-4 flex-shrink-0 text-amber-600 dark:text-amber-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
             </Link>
           </div>
         </>
