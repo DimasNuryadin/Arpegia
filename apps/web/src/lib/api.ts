@@ -15,6 +15,7 @@ import {
   LiveChordFrameRequest,
   LiveChordDetectionResult,
   ChordLyricsSongItem,
+  ChordLyricsSuggestResponse,
   YouTubeResolveResponse,
   RomajiTransliterateRequest,
   RomajiTransliterateResponse,
@@ -1123,6 +1124,39 @@ export class ArpegiaApiClient {
   }
 
   /**
+   * GET /api/v1/chords-lyrics/suggest?q=<query>&limit=<limit>
+   * Fast autocomplete/typeahead song & artist suggestions with AbortSignal support.
+   */
+  async suggestLyricsSongs(
+    query: string,
+    limit = 8,
+    signal?: AbortSignal
+  ): Promise<ChordLyricsSuggestResponse> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return {
+        query,
+        suggestions: [],
+      };
+    }
+
+    const params = new URLSearchParams({
+      q: trimmed,
+      limit: String(limit),
+    });
+    const endpoint = `${this.httpBaseUrl}/api/v1/chords-lyrics/suggest?${params.toString()}`;
+    const response = await fetch(endpoint, { method: "GET", signal });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(
+        err.detail ||
+          `Saran pencarian gagal (${response.status}: ${response.statusText})`
+      );
+    }
+    return (await response.json()) as ChordLyricsSuggestResponse;
+  }
+
+  /**
    * POST /api/v1/chords-lyrics/translate
    * Translate song lyrics line-by-line while preserving chord tokens.
    */
@@ -1215,6 +1249,14 @@ export class ArpegiaApiClient {
 }
 
 export const api = new ArpegiaApiClient();
+
+export async function suggestLyricsSongs(
+  query: string,
+  limit = 8,
+  signal?: AbortSignal
+): Promise<ChordLyricsSuggestResponse> {
+  return api.suggestLyricsSongs(query, limit, signal);
+}
 
 export async function resolveLyricsYouTubeVideo(
   query: string,
