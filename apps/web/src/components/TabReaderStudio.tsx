@@ -1501,7 +1501,7 @@ export function TabReaderStudio({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               <button
                 type="button"
                 onClick={handleLoadIsntSheLovely}
@@ -1535,7 +1535,7 @@ export function TabReaderStudio({
               if (file) processUploadedFile(file);
             }}
             onClick={() => fileInputRef.current?.click()}
-            className={`rounded-xl border-2 border-dashed p-8 sm:p-12 text-center transition-colors cursor-pointer flex flex-col items-center justify-center space-y-3 ${
+            className={`rounded-xl border-2 border-dashed p-5 sm:p-12 text-center transition-colors cursor-pointer flex flex-col items-center justify-center space-y-3 ${
               isDragging
                 ? "border-emerald-500 bg-emerald-500/8"
                 : "border-border-strong bg-inset hover:border-emerald-500/50 hover:bg-elevated/60"
@@ -1811,7 +1811,7 @@ export function TabReaderStudio({
       <div
         className={
           hasLoadedScore
-            ? "mt-4 rounded-xl border border-border-subtle bg-inset p-4 sm:p-6 min-h-[320px]"
+            ? "mt-4 rounded-xl border border-border-subtle bg-inset p-3 sm:p-6 min-h-[320px] max-w-full overflow-hidden"
             : "hidden"
         }
       >
@@ -2003,7 +2003,7 @@ export function TabReaderStudio({
         hasLoadedScore &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="absolute bottom-4 left-0 right-0 z-50 pointer-events-none flex justify-center px-3 sm:px-6 pb-safe transition-all">
+          <div className="absolute bottom-4 left-0 right-0 z-50 pointer-events-none flex justify-center px-4 sm:px-6 pb-safe transition-all">
             {isFloatingBarMinimized ? (
               /* Minimized Floating Pill */
               <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-border-strong bg-surface/95 px-3 py-1.5 shadow-xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
@@ -2151,7 +2151,7 @@ export function TabReaderStudio({
                           guitarSynth.setInstrument(inst);
                           setActiveInstrument(inst);
                         }}
-                        className="bg-transparent text-ink-primary text-xs font-medium focus:outline-none cursor-pointer pr-1"
+                        className="bg-transparent text-ink-primary text-xs font-medium focus:outline-none cursor-pointer pr-1 max-w-[160px] sm:max-w-none truncate"
                         aria-label="Guitar Tone Selector"
                         title="Select guitar tone preset"
                       >

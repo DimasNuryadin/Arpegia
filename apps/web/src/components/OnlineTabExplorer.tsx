@@ -122,7 +122,7 @@ export function OnlineTabExplorer({
         </div>
 
         {/* Category Horizontal Filter Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar touch-pan-x">
           {ONLINE_TAB_CATEGORIES.map((cat) => {
             const isActive = selectedCategory === cat.id;
             return (
@@ -145,7 +145,7 @@ export function OnlineTabExplorer({
 
         {/* Secondary Filter Row: Difficulty & Custom URL toggle */}
         <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-mono text-zinc-400 flex items-center gap-1">
               <SlidersHorizontal className="w-3 h-3 text-zinc-400" />
               Tingkat:
@@ -193,13 +193,13 @@ export function OnlineTabExplorer({
               <Globe className="w-3.5 h-3.5 text-amber-400" />
               <span>Muat dari URL Web Langsung (.gpx, .gp5, .musicxml, .txt):</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
               <input
                 type="url"
                 value={customUrl}
                 onChange={(e) => setCustomUrl(e.target.value)}
                 placeholder="https://example.com/tabs/song.gpx atau raw tab text..."
-                className="flex-1 px-3 py-1.5 rounded-lg border border-white/[0.1] bg-zinc-950 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-white/[0.1] bg-zinc-950 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
               />
               <button
                 type="button"
@@ -311,7 +311,7 @@ export function OnlineTabExplorer({
 
                 {/* Card Bottom: Meta Tags & Action Button */}
                 <div className="flex flex-col gap-2.5 mt-3 pt-2.5 border-t border-white/[0.06]">
-                  <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono text-zinc-400">
                     <div className="flex items-center gap-1.5">
                       <span className={`px-1.5 py-0.2 rounded border ${diffColor}`}>
                         {item.difficulty}
@@ -392,7 +392,7 @@ export function OnlineTabExplorer({
             <Globe className="w-4 h-4" />
           </span>
           <div>
-            <h3 className="text-sm sm:text-base font-semibold text-zinc-100 flex items-center gap-2">
+            <h3 className="text-sm sm:text-base font-semibold text-zinc-100 flex flex-wrap items-center gap-2">
               <span>Pencarian Tab & Partitur Online</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
                 Online Hub

@@ -467,10 +467,10 @@ export function AudioConverterStudio() {
                 }}
               />
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-start sm:items-center gap-3.5 sm:gap-4">
                 <div
                   onClick={() => coverInputRef.current?.click()}
-                  className="w-28 h-28 rounded-xl border border-white/[0.1] bg-zinc-950 flex items-center justify-center overflow-hidden shrink-0 cursor-pointer hover:border-amber-400/50 transition group relative"
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl border border-white/[0.1] bg-zinc-950 flex items-center justify-center overflow-hidden shrink-0 cursor-pointer hover:border-amber-400/50 transition group relative"
                 >
                   {coverPreviewUrl ? (
                     <img
@@ -546,9 +546,9 @@ export function AudioConverterStudio() {
           </div>
 
           {/* Right Column: Metadata Editor */}
-          <div className="lg:col-span-7 rounded-2xl border border-white/[0.08] bg-zinc-900/60 p-5 flex flex-col justify-between gap-5">
+          <div className="lg:col-span-7 min-w-0 rounded-2xl border border-white/[0.08] bg-zinc-900/60 p-4 sm:p-5 flex flex-col justify-between gap-5">
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
                   <Music className="w-3.5 h-3.5 text-amber-400" />
                   <span>Detail Metadata (Properties)</span>

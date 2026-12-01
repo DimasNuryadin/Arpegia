@@ -1341,7 +1341,7 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg sm:text-xl font-bold tracking-tight text-ink-primary truncate">
+                    <h3 className="text-lg sm:text-xl font-bold tracking-tight text-ink-primary break-words max-w-full">
                       {selectedSong.title}
                     </h3>
                     <span
@@ -1375,7 +1375,7 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setIsAutoScrolling((p) => !p)}
@@ -1678,7 +1678,7 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
             {/* Song Sheet / Editor Body */}
             <div
               ref={scrollContainerRef}
-              className="studio-card rounded-xl p-5 sm:p-6"
+              className="studio-card rounded-xl p-4 sm:p-6 overflow-x-hidden"
             >
               {isEditingContent ? (
                 <div className="space-y-3">
@@ -1738,7 +1738,7 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
                       return (
                         <div
                           key={idx}
-                          className="whitespace-pre text-amber-700 dark:text-amber-400 font-bold tracking-wide pt-1"
+                          className="whitespace-pre overflow-x-auto max-w-full no-scrollbar text-amber-700 dark:text-amber-400 font-bold tracking-wide pt-1"
                         >
                           {line.raw.split(/(\s+)/).map((part, pIdx) =>
                             isChordToken(part) ? (
@@ -1805,7 +1805,7 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
                                       {"\u00A0"}
                                     </span>
                                   )}
-                                  <span className="text-ink-primary whitespace-pre">
+                                  <span className="text-ink-primary whitespace-pre-wrap break-words max-w-full">
                                     {seg.text || "\u00A0"}
                                   </span>
                                 </span>
@@ -1951,7 +1951,7 @@ Atau tempel format ChordTela / Ultimate Guitar!`;
                     >
                       Ganti Link YouTube
                     </label>
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
                       <input
                         id="youtube-override-input"
                         name="youtube-url-or-id"

@@ -148,8 +148,8 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
       {/* Sidebar Container */}
       <aside
         aria-label="Sidebar"
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-shrink-0 flex-col overflow-hidden border-r border-border-subtle bg-surface text-ink-secondary transition-[width,transform] duration-200 ease-out md:static ${
-          isMobileOpen ? "translate-x-0 w-64 shadow-2xl" : "-translate-x-full md:translate-x-0"
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-shrink-0 flex-col overflow-hidden border-r border-border-subtle bg-surface text-ink-secondary transition-[width,transform] duration-200 ease-out md:static w-64 max-w-[85vw] ${
+          isMobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
         } ${collapsed ? "md:w-18" : "md:w-64"}`}
       >
         {/* Top Brand Header — aligned to AppShell header height (h-14 sm:h-16) */}
@@ -328,11 +328,12 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
         </nav>
 
         {/* Bottom Engine Configuration & System Footer */}
-        <div
-          className={`flex-shrink-0 border-t border-border-subtle bg-inset/70 space-y-2 pb-safe ${
-            collapsed ? "px-2 py-2.5 flex flex-col items-center" : "p-3"
-          }`}
-        >
+        <div className="flex-shrink-0 border-t border-border-subtle bg-inset/70 pb-safe">
+          <div
+            className={`space-y-2 ${
+              collapsed ? "px-2 py-2.5 flex flex-col items-center" : "p-3"
+            }`}
+          >
           {/* Mock vs Live FastAPI Toggle */}
           {!collapsed ? (
             <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface border border-border-subtle text-xs font-mono">
@@ -414,6 +415,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
               </button>
             </div>
           )}
+          </div>
         </div>
       </aside>
     </>

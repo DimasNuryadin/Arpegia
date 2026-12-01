@@ -69,7 +69,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="h-dvh bg-canvas text-ink-primary selection:bg-emerald-500/25 selection:text-emerald-700 dark:selection:text-emerald-200 antialiased overscroll-none overflow-hidden">
+      <body className="h-dvh w-full max-w-full bg-canvas text-ink-primary selection:bg-emerald-500/25 selection:text-emerald-700 dark:selection:text-emerald-200 antialiased overscroll-none overflow-hidden">
         <PwaRegistrar />
         <StudioProvider>
           <AppShell>{children}</AppShell>

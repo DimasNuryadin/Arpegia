@@ -309,7 +309,7 @@ export function LiveChordDetector({
       {/* Main Two-Column Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Column: Active Chord & 12-bin Chromagram */}
-        <div className="lg:col-span-7 studio-card rounded-xl p-5 flex flex-col justify-between space-y-5">
+        <div className="lg:col-span-7 min-w-0 studio-card rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span
@@ -399,7 +399,7 @@ export function LiveChordDetector({
               </span>
             </div>
 
-            <div className="grid grid-cols-12 gap-1.5 h-20 items-end bg-inset p-2.5 rounded-xl border border-border-subtle">
+            <div className="grid grid-cols-12 gap-1 sm:gap-1.5 h-20 items-end bg-inset p-2 sm:p-2.5 rounded-xl border border-border-subtle">
               {PITCH_CLASSES.map((pitch, idx) => {
                 const energy = liveChroma[idx] || 0;
                 const isDetected = displayNotes.includes(pitch);
@@ -408,7 +408,7 @@ export function LiveChordDetector({
                 return (
                   <div
                     key={pitch}
-                    className="flex flex-col items-center justify-end h-full"
+                    className="flex flex-col items-center justify-end h-full min-w-0"
                   >
                     <div
                       className={`w-full rounded-t transition-[height] duration-150 ${
@@ -421,7 +421,7 @@ export function LiveChordDetector({
                       style={{ height: `${heightPercent}%` }}
                     />
                     <span
-                      className={`text-[10px] font-mono mt-1 ${
+                      className={`text-[9px] sm:text-[10px] font-mono mt-1 leading-none ${
                         isDetected
                           ? "text-emerald-700 dark:text-emerald-300 font-bold"
                           : "text-ink-muted"

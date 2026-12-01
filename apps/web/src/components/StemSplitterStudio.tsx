@@ -1299,14 +1299,14 @@ export function StemSplitterStudio({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-lg border border-border-subtle bg-inset px-2.5 h-9 text-xs font-mono">
-              <span className="text-ink-muted mr-1.5">Model</span>
+            <div className="flex items-center rounded-lg border border-border-subtle bg-inset px-2.5 h-9 text-xs font-mono max-w-full min-w-0">
+              <span className="text-ink-muted mr-1.5 flex-shrink-0">Model</span>
               <select
                 value={selectedModel}
                 onChange={(e) =>
                   setSelectedModel(e.target.value as SeparationModel)
                 }
-                className="bg-transparent text-ink-primary text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer"
+                className="bg-transparent text-ink-primary text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 rounded cursor-pointer min-w-0 truncate"
                 aria-label="Separation AI Model"
               >
                 <option value="htdemucs_6s">HTDemucs 6s (Meta AI)</option>
@@ -1810,8 +1810,8 @@ export function StemSplitterStudio({
               </div>
 
               {/* Volume & Pan Faders */}
-              <div className="md:col-span-4 flex items-center gap-3">
-                <div className="flex-1 space-y-1">
+              <div className="md:col-span-4 flex items-center gap-3 min-w-0">
+                <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-ink-muted">
                     <span>Gain</span>
                     <span className="text-ink-primary">

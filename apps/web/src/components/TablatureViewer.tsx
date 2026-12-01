@@ -347,8 +347,8 @@ export function TablatureViewer({
         </div>
 
         {/* Right Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 bg-inset border border-border-subtle rounded-lg p-1">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
+          <div className="flex flex-wrap items-center gap-1.5 bg-inset border border-border-subtle rounded-lg p-1 max-w-full">
             <button
               type="button"
               onClick={handleToggleTabSynth}
@@ -438,7 +438,7 @@ export function TablatureViewer({
             </div>
 
             {/* Guitar Tone Volume Slider */}
-            <div className="flex items-center gap-1.5 px-2 border-l border-slate-700/60 text-xs font-mono text-slate-400">
+            <div className="flex items-center gap-1.5 px-2 sm:border-l border-border-subtle text-xs font-mono text-ink-muted">
               <Volume2 className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
               <input
                 type="range"

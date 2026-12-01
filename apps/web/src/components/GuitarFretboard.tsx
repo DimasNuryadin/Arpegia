@@ -287,7 +287,7 @@ export function GuitarFretboard({
       {/* Horizontal Scrollable Guitar Neck */}
       <div
         ref={fretScrollRef}
-        className="overflow-x-auto py-1 scroll-smooth select-none touch-pan-x no-scrollbar"
+        className="w-full max-w-full overflow-x-auto py-1 scroll-smooth select-none touch-pan-x no-scrollbar"
       >
         <div
           className="min-w-[920px] border border-border-subtle rounded-xl p-4 relative"

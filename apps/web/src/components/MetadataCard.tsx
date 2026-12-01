@@ -83,12 +83,12 @@ export function MetadataCard({
 
       {/* 4 Primary Metadata Tiles */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5 min-w-0">
           <div className="flex items-center justify-between text-ink-secondary mb-1.5">
-            <span className="text-xs font-medium">Key</span>
-            <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span className="text-xs font-medium truncate">Key</span>
+            <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-bold text-ink-primary font-mono tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-ink-primary font-mono tracking-tight truncate">
             {metadata.key}
           </div>
           <span className="inline-block mt-1.5 text-[11px] font-mono text-ink-muted">
@@ -96,11 +96,11 @@ export function MetadataCard({
           </span>
         </div>
 
-        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5 min-w-0">
           <div className="flex items-center justify-between text-ink-secondary mb-1.5">
-            <span className="text-xs font-medium">Tempo</span>
+            <span className="text-xs font-medium truncate">Tempo</span>
             <Activity
-              className={`w-3.5 h-3.5 transition-colors ${
+              className={`w-3.5 h-3.5 flex-shrink-0 transition-colors ${
                 activePulse
                   ? "text-emerald-500 scale-110"
                   : "text-ink-muted"
@@ -108,28 +108,28 @@ export function MetadataCard({
               aria-hidden="true"
             />
           </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight">
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="text-xl sm:text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight truncate">
               {metadata.bpm}
             </span>
             <span className="text-xs font-mono text-ink-muted">BPM</span>
           </div>
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-mono text-ink-muted">
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                 activePulse ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600"
               }`}
             />
-            <span>{isPlaying ? "Pulse active" : "Metronome ready"}</span>
+            <span className="truncate">{isPlaying ? "Pulse active" : "Metronome ready"}</span>
           </div>
         </div>
 
-        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5 min-w-0">
           <div className="flex items-center justify-between text-ink-secondary mb-1.5">
-            <span className="text-xs font-medium">Time Signature</span>
-            <Music className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+            <span className="text-xs font-medium truncate">Time Signature</span>
+            <Music className="w-3.5 h-3.5 text-ink-muted flex-shrink-0" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight truncate">
             {metadata.time_signature}
           </div>
           <span className="inline-block mt-1.5 text-[11px] font-mono text-ink-muted">
@@ -137,12 +137,12 @@ export function MetadataCard({
           </span>
         </div>
 
-        <div className="bg-inset border border-border-subtle rounded-lg p-3.5">
+        <div className="bg-inset border border-border-subtle rounded-lg p-3.5 min-w-0">
           <div className="flex items-center justify-between text-ink-secondary mb-1.5">
-            <span className="text-xs font-medium">Duration</span>
-            <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span className="text-xs font-medium truncate">Duration</span>
+            <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight truncate">
             {formatDuration(metadata.duration)}
           </div>
           <span className="inline-block mt-1.5 text-[11px] font-mono tabular-nums text-ink-muted">

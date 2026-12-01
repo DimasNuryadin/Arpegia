@@ -149,7 +149,7 @@ export function ArrangementStudioPanel({
       {/* Generator Controls Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* 1. Style Selector */}
-        <div className="lg:col-span-6 space-y-2">
+        <div className="lg:col-span-6 min-w-0 space-y-2">
           <span className="block text-xs font-medium text-ink-secondary">
             Arrangement Style
           </span>
@@ -167,7 +167,7 @@ export function ArrangementStudioPanel({
                       : "bg-inset border-border-subtle hover:border-border-strong"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-ink-primary">
                       {item.style}
                     </span>
@@ -191,7 +191,7 @@ export function ArrangementStudioPanel({
         </div>
 
         {/* 2. Difficulty, Capo & Tempo Scale */}
-        <div className="lg:col-span-6 flex flex-col justify-between gap-4 bg-inset border border-border-subtle rounded-lg p-4">
+        <div className="lg:col-span-6 min-w-0 flex flex-col justify-between gap-4 bg-inset border border-border-subtle rounded-lg p-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* Difficulty */}
             <div className="space-y-1.5">
