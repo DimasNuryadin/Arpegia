@@ -25,6 +25,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
         "http://localhost:3001",
         "http://127.0.0.1:3001",
+        "https://arpegia.dimasdev.web.id",
+        "http://arpegia.dimasdev.web.id",
     ]
 
     # Audio Upload Constraints (Max 50MB, MP3/WAV/FLAC/M4A)
