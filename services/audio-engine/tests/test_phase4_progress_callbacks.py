@@ -79,6 +79,7 @@ class TestPhase4ProgressCallbacks:
             audio_path=synthetic_guitar_audio,
             filename="synthetic_test.wav",
             progress_callback=progress_collector,
+            mode="full",
         )
 
         assert len(recorded_events) >= 6, f"Expected at least 6 milestone events, got: {len(recorded_events)}"
@@ -176,7 +177,7 @@ class TestPhase4ProgressCallbacks:
         assert output["metadata"]["filename"] == "compat_test.wav"
 
         # Also test legacy positional calling: run_pipeline(file_path, styles)
-        legacy_output = run_pipeline(synthetic_guitar_audio, ["Neo Soul"])
+        legacy_output = run_pipeline(synthetic_guitar_audio, ["Neo Soul"], mode="full")
         assert "metadata" in legacy_output
         assert len(legacy_output["arrangements"]) >= 1
 
@@ -190,7 +191,7 @@ class TestPhase4ProgressCallbacks:
             if stage == "separating_stems":
                 events.append((percent, detail))
 
-        output = run_pipeline(synthetic_guitar_audio, progress_callback=collector)
+        output = run_pipeline(synthetic_guitar_audio, progress_callback=collector, mode="full")
 
         # Look for 25% event
         milestone_25 = next((d for p, d in events if p == 25), None)

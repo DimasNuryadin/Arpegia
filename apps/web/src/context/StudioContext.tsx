@@ -6,6 +6,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useEffect,
   useRef,
   ReactNode,
 } from "react";
@@ -161,9 +162,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [unsavedTabKeys, setUnsavedTabKeys] = useState<Record<string, boolean>>({});
   const activeRequestIdRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const analysisDataRef = useRef<AnalysisResponse>(analysisData);
+  const tabSyncRevisionRef = useRef<Record<string, number>>({});
+  const unsavedTabKeysRef = useRef<Record<string, boolean>>({});
+  const activeSessionEpochRef = useRef<number>(0);
+  useEffect(() => {
+    analysisDataRef.current = analysisData;
+  }, [analysisData]);
 
   const cancelActiveRequest = useCallback(() => {
     activeRequestIdRef.current += 1;
+    activeSessionEpochRef.current += 1;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -465,45 +474,86 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
   }, [uploadedFile, lastAttemptedFile, handleFileSelected, runDemoSimulation]);
 
-  // Handle Interactive Tablature Edit (syncs BOTH primary tab and arrangements to backend)
+  // Handle Interactive Tablature Edit (syncs full updated tab snapshot + guards against stale responses)
   const handleUpdateTablature = useCallback(
     async (payload: TablatureUpdateRequest) => {
+      const baseAnalysis = analysisDataRef.current;
+      const targetJobId = baseAnalysis.job_id;
+      const targetEpoch = activeSessionEpochRef.current;
       const tabKey = activeArrangementId || "__primary__";
-      const scopedPayload: TablatureUpdateRequest = activeArrangementId
-        ? { ...payload, arrangement_id: activeArrangementId }
-        : payload;
+      const syncKey = `${targetJobId}::${tabKey}`;
+      const nextRevision = (tabSyncRevisionRef.current[syncKey] ?? 0) + 1;
+      tabSyncRevisionRef.current[syncKey] = nextRevision;
+
+      const updatedTablature: TablatureData = activeArrangementId
+        ? applyTablatureUpdate(
+            (baseAnalysis.arrangements || []).find(
+              (arr) => arr.arrangement_id === activeArrangementId
+            )?.tablature ?? baseAnalysis.tablature,
+            payload
+          )
+        : applyTablatureUpdate(baseAnalysis.tablature, payload);
 
       const updatedSnapshot: AnalysisResponse = activeArrangementId
         ? {
-            ...analysisData,
-            arrangements: (analysisData.arrangements || []).map((arr) =>
+            ...baseAnalysis,
+            arrangements: (baseAnalysis.arrangements || []).map((arr) =>
               arr.arrangement_id === activeArrangementId
-                ? {
-                    ...arr,
-                    tablature: applyTablatureUpdate(arr.tablature, payload),
-                  }
+                ? { ...arr, tablature: updatedTablature }
                 : arr
             ),
           }
         : {
-            ...analysisData,
-            tablature: applyTablatureUpdate(analysisData.tablature, payload),
+            ...baseAnalysis,
+            tablature: updatedTablature,
           };
 
+      // Send full current measures/tuning/capo/difficulty so any prior offline edit is preserved
+      const hasPendingPrior = Boolean(unsavedTabKeysRef.current[syncKey]);
+      const scopedPayload: TablatureUpdateRequest = hasPendingPrior
+        ? {
+            tuning: updatedTablature.tuning,
+            capo: updatedTablature.capo,
+            difficulty: updatedTablature.difficulty,
+            measures: updatedTablature.measures,
+            ...(activeArrangementId ? { arrangement_id: activeArrangementId } : {}),
+          }
+        : activeArrangementId
+          ? { ...payload, arrangement_id: activeArrangementId }
+          : payload;
+
+      analysisDataRef.current = updatedSnapshot;
       setAnalysisData(updatedSnapshot);
+      unsavedTabKeysRef.current[syncKey] = true;
       setUnsavedTabKeys((prev) => ({ ...prev, [tabKey]: true }));
 
       const result = await api.updateTablature(
-        analysisData.job_id,
+        targetJobId,
         scopedPayload,
         updatedSnapshot,
         mockMode
       );
 
+      // Guard 1: Discard stale response if user switched songs/presets or reset
+      if (
+        activeSessionEpochRef.current !== targetEpoch ||
+        analysisDataRef.current.job_id !== targetJobId
+      ) {
+        return;
+      }
+
+      // Guard 2: Discard outdated revision if a newer local edit happened while in flight
+      if ((tabSyncRevisionRef.current[syncKey] ?? 0) !== nextRevision) {
+        return;
+      }
+
+      const stillUnsaved = !result.persistedToBackend && !mockMode;
+      unsavedTabKeysRef.current[syncKey] = stillUnsaved;
+      analysisDataRef.current = result.analysis;
       setAnalysisData(result.analysis);
       setUnsavedTabKeys((prev) => ({
         ...prev,
-        [tabKey]: !result.persistedToBackend && !mockMode,
+        [tabKey]: stillUnsaved,
       }));
       setStatusNotice(
         result.persistedToBackend || mockMode
@@ -511,20 +561,32 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           : `Belum tersimpan di server: ${result.notice}`
       );
     },
-    [analysisData, mockMode, activeArrangementId]
+    [mockMode, activeArrangementId]
   );
 
-  // Handle AI Arrangement Generation
+  // Handle AI Arrangement Generation (guarded against stale responses across song switches)
   const handleGenerateArrangement = useCallback(
     async (request: ArrangementRequest) => {
+      const baseAnalysis = analysisDataRef.current;
+      const targetJobId = baseAnalysis.job_id;
+      const targetEpoch = activeSessionEpochRef.current;
+
       const result = await api.generateArrangement(
-        analysisData.job_id,
+        targetJobId,
         request,
-        analysisData,
+        baseAnalysis,
         mockMode
       );
 
+      if (
+        activeSessionEpochRef.current !== targetEpoch ||
+        analysisDataRef.current.job_id !== targetJobId
+      ) {
+        return;
+      }
+
       setAnalysisData((prev) => {
+        if (prev.job_id !== targetJobId) return prev;
         const existingList = prev.arrangements || [];
         const existingIdx = existingList.findIndex(
           (a) => a.arrangement_id === result.variation.arrangement_id
@@ -536,10 +598,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
               )
             : [...existingList, result.variation];
 
-        return {
+        const next = {
           ...prev,
           arrangements: nextArrangements,
         };
+        analysisDataRef.current = next;
+        return next;
       });
 
       setActiveArrangementId(result.variation.arrangement_id);
@@ -548,7 +612,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
       setStatusNotice(result.notice);
     },
-    [analysisData, mockMode]
+    [mockMode]
   );
 
   // Handle Multi-Format Export (uses visible editor copy if current tab has unsaved edits)

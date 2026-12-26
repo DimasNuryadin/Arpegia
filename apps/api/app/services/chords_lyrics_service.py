@@ -22,7 +22,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import unicodedata
 import urllib.parse
 
-import pykakasi
+try:
+    import pykakasi  # type: ignore
+except ImportError:
+    pykakasi = None  # type: ignore
 import requests
 
 from app.schemas.analysis import ChordLyricsSuggestion
@@ -104,12 +107,17 @@ _youtube_cache = _TTLCache(ttl_seconds=YOUTUBE_CACHE_TTL_SECONDS, max_size=512)
 _suggest_cache = _TTLCache(ttl_seconds=SUGGEST_CACHE_TTL_SECONDS, max_size=512)
 
 _kakasi_lock = threading.Lock()
-_kakasi_instance: Optional[pykakasi.kakasi] = None
+_kakasi_instance: Optional[Any] = None
 
 
-def _get_kakasi() -> pykakasi.kakasi:
+def _get_kakasi() -> Any:
     """Lazily initialize singleton pykakasi converter."""
     global _kakasi_instance
+    if pykakasi is None:
+        raise RuntimeError(
+            "Japanese romaji transliteration requires 'pykakasi'. "
+            "Install pykakasi>=2.3.0 to enable this feature."
+        )
     if _kakasi_instance is None:
         with _kakasi_lock:
             if _kakasi_instance is None:

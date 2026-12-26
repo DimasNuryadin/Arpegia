@@ -222,7 +222,7 @@ class TestPhase2EndToEndOrchestrator:
     """Integration test verifying LangGraph pipeline returns all Phase 1 + Phase 2 fields."""
 
     def test_pipeline_output_phase2_contract(self, arpeggio_audio_file):
-        output = run_pipeline(arpeggio_audio_file, styles=["Neo Soul"])
+        output = run_pipeline(arpeggio_audio_file, styles=["Neo Soul"], mode="full")
 
         # 1. Phase 1 fields exist
         assert "metadata" in output

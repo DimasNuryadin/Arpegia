@@ -24,13 +24,34 @@ def create_mock_wav_bytes(duration_seconds: float = 1.0, sample_rate: int = 8000
     return buf.getvalue()
 
 
+def create_chord_wav_bytes(duration_seconds: float = 1.5, sample_rate: int = 22050) -> bytes:
+    """Generate a valid PCM WAV containing a steady C-major triad (C4 + E4 + G4)."""
+    import math
+    import struct
+
+    buf = io.BytesIO()
+    num_frames = int(duration_seconds * sample_rate)
+    freqs = (261.63, 329.63, 392.00)
+    with wave.open(buf, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+        frames = bytearray()
+        for i in range(num_frames):
+            t = i / sample_rate
+            sample = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
+            frames.extend(struct.pack("<h", int(max(-1.0, min(1.0, sample * 0.6)) * 32767)))
+        wav_file.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
 @pytest.mark.anyio
 async def test_sync_mode_backward_compatibility(client: AsyncClient) -> None:
     """Verify default POST /api/v1/analyze (async_mode=False or omitted) executes synchronously.
 
     Returns 200 OK with full AnalysisResponse, status='completed', and progress populated at 100%.
     """
-    wav_bytes = create_mock_wav_bytes(duration_seconds=1.5)
+    wav_bytes = create_chord_wav_bytes(duration_seconds=1.5)
     files = {"file": ("sync_test.wav", wav_bytes, "audio/wav")}
 
     # 1. Default (omitted query parameter)

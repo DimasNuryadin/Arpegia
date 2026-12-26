@@ -381,6 +381,7 @@ export const DEFAULT_FINGERSTYLE_ARRANGEMENT: ArrangementVariation = {
     difficulty: "Intermediate",
     measures: FINGERSTYLE_SOLO_MEASURES,
     ascii_tab: generateAsciiTab(FINGERSTYLE_SOLO_MEASURES, DEFAULT_GUITAR_TUNING),
+    source: "demo",
   },
 };
 
@@ -398,6 +399,7 @@ export const DEFAULT_NEO_SOUL_ARRANGEMENT: ArrangementVariation = {
     difficulty: "Advanced",
     measures: NEO_SOUL_VOICING_MEASURES,
     ascii_tab: generateAsciiTab(NEO_SOUL_VOICING_MEASURES, DEFAULT_GUITAR_TUNING),
+    source: "demo",
   },
 };
 
@@ -663,6 +665,7 @@ export function buildMockArrangementVariation(
       difficulty,
       measures,
       ascii_tab: generateAsciiTab(measures, tuning),
+      source: "practice_pattern",
     },
   };
 }
@@ -1074,6 +1077,7 @@ export const MOCK_ANALYSIS_RESPONSE: AnalysisResponse = {
     difficulty: "Intermediate",
     measures: NEO_SOUL_G_MEASURES,
     ascii_tab: generateAsciiTab(NEO_SOUL_G_MEASURES, DEFAULT_GUITAR_TUNING),
+    source: "demo",
   },
   arrangements: [
     DEFAULT_FINGERSTYLE_ARRANGEMENT,
@@ -1150,6 +1154,7 @@ export const PRESET_TRACKS: Record<string, AnalysisResponse> = {
       difficulty: "Beginner",
       measures: ACOUSTIC_C_MEASURES,
       ascii_tab: generateAsciiTab(ACOUSTIC_C_MEASURES, DEFAULT_GUITAR_TUNING),
+      source: "demo",
     },
     arrangements: [
       buildMockArrangementVariation({
@@ -1223,6 +1228,7 @@ export const PRESET_TRACKS: Record<string, AnalysisResponse> = {
       difficulty: "Advanced",
       measures: JAZZ_MEASURES,
       ascii_tab: generateAsciiTab(JAZZ_MEASURES, DEFAULT_GUITAR_TUNING),
+      source: "demo",
     },
     arrangements: [
       buildMockArrangementVariation({

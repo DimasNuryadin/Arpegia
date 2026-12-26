@@ -19,3 +19,6 @@ scipy>=1.13.0
 # Audio Converter & Metadata Tagger
 mutagen>=1.47.0
 imageio-ffmpeg>=0.5.1
+
+# Lyrics Japanese -> Romaji Transliteration
+pykakasi>=2.3.0

@@ -502,15 +502,13 @@ def synthesize_arrangement_variation(
     description = style_descriptions.get(style, f"{style} arrangement ({difficulty}).")
 
     ext_map = STYLE_CHORD_EXTENSIONS.get(style, STYLE_CHORD_EXTENSIONS["Fingerstyle"])
-    source_chords = chords if chords else [
-        ChordItem(chord="G", start_time=0.0, end_time=2.4, confidence=0.94),
-        ChordItem(chord="Em", start_time=2.4, end_time=4.8, confidence=0.91),
-        ChordItem(chord="C", start_time=4.8, end_time=7.2, confidence=0.88),
-        ChordItem(chord="D", start_time=7.2, end_time=9.6, confidence=0.92),
-    ]
+    source_chords = list(chords or [])
     chords_used: List[str] = []
     for c_item in source_chords:
-        reharm = ext_map.get(c_item.chord, f"{c_item.chord}maj7")
+        symbol = (c_item.chord or "").strip()
+        if not symbol or symbol.upper() == "N" or symbol in ("-", "—"):
+            continue
+        reharm = ext_map.get(symbol, f"{symbol}maj7")
         if reharm not in chords_used:
             chords_used.append(reharm)
 
@@ -553,13 +551,25 @@ def synthesize_arrangement_variation(
 
     measures: List[TabMeasure] = []
     note_idx = 1
-    for m_idx, chord_item in enumerate(source_chords[:4], start=1):
-        base_span = max(0.8, chord_item.end_time - chord_item.start_time)
+    for m_idx, chord_item in enumerate(source_chords, start=1):
+        base_span = max(0.05, chord_item.end_time - chord_item.start_time)
         scaled_span = round(base_span / clamped_tempo, 2)
         m_start = round((m_idx - 1) * scaled_span, 2)
         m_end = round(m_start + scaled_span, 2)
 
-        diagram = resolve_chord_diagram(chord_item.chord)
+        symbol = (chord_item.chord or "").strip()
+        if not symbol or symbol.upper() == "N" or symbol in ("-", "—"):
+            measures.append(
+                TabMeasure(
+                    measure_number=m_idx,
+                    start_time=m_start,
+                    end_time=m_end,
+                    notes=[],
+                )
+            )
+            continue
+
+        diagram = resolve_chord_diagram(symbol)
         root_fret = next((f for f in diagram.frets if f >= 0), 3)
 
         m_notes: List[TabNote] = []
@@ -607,13 +617,15 @@ def synthesize_arrangement_variation(
             )
         )
 
-    ascii_tab = render_ascii_tab(measures, active_tuning)
+    has_notes = any(m.notes for m in measures)
+    ascii_tab = render_ascii_tab(measures, active_tuning) if has_notes else ""
     tab_data = TablatureData(
         tuning=active_tuning,
         capo=clamped_capo,
         difficulty=difficulty,
         measures=measures,
         ascii_tab=ascii_tab,
+        source="practice_pattern" if has_notes else "none",
     )
 
     return ArrangementVariation(
@@ -710,25 +722,39 @@ class AnalyzerService:
         self._job_timestamps: Dict[str, float] = {}
         # Thread-safe job progress registry and WebSocket subscribers (Phase 4)
         self._progress_registry: Dict[str, JobProgressEvent] = {}
+        self._progress_timestamps: Dict[str, float] = {}
         self._job_subscribers: Dict[str, List[asyncio.Queue]] = {}
         self._lock = threading.RLock()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     def _evict_stale_jobs_locked(self) -> None:
-        """Evict expired or excess in-memory jobs (caller must hold self._lock)."""
+        """Evict expired or excess in-memory jobs and progress/failed events (caller holds self._lock)."""
         import time
 
         now = time.time()
-        expired = [
+        expired_jobs = [
             jid
             for jid, ts in self._job_timestamps.items()
             if (now - ts) > self.JOB_TTL_SECONDS
         ]
-        for jid in expired:
+        for jid in expired_jobs:
             self._jobs.pop(jid, None)
             self._progress_registry.pop(jid, None)
+            self._progress_timestamps.pop(jid, None)
             self._job_subscribers.pop(jid, None)
             self._job_timestamps.pop(jid, None)
+
+        expired_progress = [
+            jid
+            for jid, ts in self._progress_timestamps.items()
+            if (now - ts) > self.JOB_TTL_SECONDS
+            and self._progress_registry.get(jid) is not None
+            and self._progress_registry[jid].status in ("completed", "failed")
+        ]
+        for jid in expired_progress:
+            self._progress_registry.pop(jid, None)
+            self._progress_timestamps.pop(jid, None)
+            self._job_subscribers.pop(jid, None)
 
         while len(self._jobs) > self.MAX_STORED_JOBS:
             oldest_jid = min(self._job_timestamps, key=self._job_timestamps.get, default=None)
@@ -736,8 +762,23 @@ class AnalyzerService:
                 break
             self._jobs.pop(oldest_jid, None)
             self._progress_registry.pop(oldest_jid, None)
+            self._progress_timestamps.pop(oldest_jid, None)
             self._job_subscribers.pop(oldest_jid, None)
             self._job_timestamps.pop(oldest_jid, None)
+
+        # Bound completed/failed progress snapshots (including failed events without saved jobs)
+        terminal_progress = [
+            (self._progress_timestamps.get(jid, 0.0), jid)
+            for jid, ev in self._progress_registry.items()
+            if ev.status in ("completed", "failed")
+        ]
+        if len(terminal_progress) > self.MAX_STORED_JOBS:
+            terminal_progress.sort()
+            excess = len(terminal_progress) - self.MAX_STORED_JOBS
+            for _, jid in terminal_progress[:excess]:
+                self._progress_registry.pop(jid, None)
+                self._progress_timestamps.pop(jid, None)
+                self._job_subscribers.pop(jid, None)
 
     def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         """Set the active asyncio event loop for threadsafe cross-thread scheduling."""
@@ -746,6 +787,7 @@ class AnalyzerService:
     def get_progress(self, job_id: str) -> Optional[JobProgressEvent]:
         """Retrieve real-time or completed JobProgressEvent snapshot by job_id."""
         with self._lock:
+            self._evict_stale_jobs_locked()
             event = self._progress_registry.get(job_id)
             if event:
                 copy = event.model_copy(deep=True)
@@ -789,11 +831,10 @@ class AnalyzerService:
         return None
 
     def has_job_or_progress(self, job_id: str) -> bool:
-        """Check whether a job or progress snapshot exists for job_id."""
+        """Check whether a non-expired job or progress snapshot exists for job_id."""
         with self._lock:
-            if job_id in self._progress_registry:
-                return True
-        return job_id in self._jobs
+            self._evict_stale_jobs_locked()
+            return job_id in self._progress_registry or job_id in self._jobs
 
     def subscribe_progress(self, job_id: str, queue: asyncio.Queue) -> None:
         """Register an asyncio.Queue to receive real-time JobProgressEvent frames."""
@@ -867,7 +908,10 @@ class AnalyzerService:
                 self._progress_registry[job_id] = event
 
             now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            import time
+
             event.updated_at = now_iso
+            self._progress_timestamps[job_id] = time.time()
             event.overall_percent = min(100, max(0, percent))
             if message:
                 event.message = message
@@ -925,13 +969,16 @@ class AnalyzerService:
                         step.progress_percent = 0
 
             snapshot = event.model_copy(deep=True)
+            self._evict_stale_jobs_locked()
 
         self._broadcast(job_id, snapshot)
         return snapshot
 
     def get_job(self, job_id: str) -> Optional[AnalysisResponse]:
-        """Retrieve an analysis job result by ID."""
-        return self._jobs.get(job_id)
+        """Retrieve a non-expired analysis job result by ID."""
+        with self._lock:
+            self._evict_stale_jobs_locked()
+            return self._jobs.get(job_id)
 
     def save_job(self, job: AnalysisResponse) -> None:
         """Save an analysis job result to the store with bounded TTL/size eviction."""
@@ -1103,7 +1150,7 @@ class AnalyzerService:
     def _parse_engine_arrangements(
         self, raw_arrangements: Any, chords: List[ChordItem]
     ) -> List[ArrangementVariation]:
-        """Parse `arrangements` from audio-engine or synthesize at least 1 default Fingerstyle variation."""
+        """Parse `arrangements` from audio-engine or synthesize default variation only when playable chords exist."""
         parsed: List[ArrangementVariation] = []
         if isinstance(raw_arrangements, list) and len(raw_arrangements) > 0:
             for item in raw_arrangements:
@@ -1118,7 +1165,11 @@ class AnalyzerService:
                 except Exception as exc:
                     logger.warning("Skipping invalid arrangement from engine: %s", exc)
 
-        if not parsed:
+        has_playable_chord = any(
+            (c.chord or "").strip() and (c.chord or "").strip().upper() != "N"
+            for c in chords
+        )
+        if not parsed and has_playable_chord:
             parsed.append(
                 synthesize_arrangement_variation(
                     chords=chords,

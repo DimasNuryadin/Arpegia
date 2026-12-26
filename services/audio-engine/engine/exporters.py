@@ -164,19 +164,7 @@ def export_to_midi_bytes(
     track_events.extend(_encode_vlq(0))
     track_events.extend(bytes([0xC0, gm_program]))
 
-    # If no notes exist in tablature, synthesize a fallback root chord note so MIDI is playable
-    if not notes:
-        notes = [
-            {
-                "midi": 43,
-                "start_time": 0.0,
-                "duration": 1.0,
-                "confidence": 0.9,
-                "voice": "bass",
-            }
-        ]
-
-    # Convert notes to absolute tick events: (tick, event_order, status_byte, pitch, velocity)
+    # Convert notes to absolute tick events (keep empty track if there are no notes)
     # event_order: 0 for Note-Off, 1 for Note-On (so repeated notes at same tick close before re-opening)
     abs_events: List[Tuple[int, int, int, int, int]] = []
     seconds_per_beat = 60.0 / bpm
@@ -484,13 +472,23 @@ def export_to_ascii(
     elif chord_names:
         prog_str = " -> ".join(chord_names)
     else:
-        prog_str = "C -> G -> Am -> F"
+        prog_str = "None"
+
+    source_labels = {
+        "audio_transcription": "Audio Transcription",
+        "practice_pattern": "Practice Pattern (generated from detected chords)",
+        "demo": "Demo Sample",
+        "none": "None (no notes)",
+    }
+    source_raw = tab_data.get("source") or ""
+    source_str = source_labels.get(source_raw, "Unspecified")
 
     header_lines = [
         "=" * 72,
         f"ARPEGIA GUITAR SCORE & TABLATURE",
         "=" * 72,
         f"Title / File   : {filename}",
+        f"Source         : {source_str}",
     ]
     if arr_info:
         header_lines.append(f"Arrangement    : {arr_info['title']} ({arr_info['style']})")

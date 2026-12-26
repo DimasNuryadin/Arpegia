@@ -316,5 +316,8 @@ export function applyTablatureUpdate(
     difficulty: nextDifficulty,
     measures: updatedMeasures,
     ascii_tab: nextAsciiTab,
+    ...(currentTab.source !== undefined
+      ? { source: currentTab.source }
+      : {}),
   };
 }

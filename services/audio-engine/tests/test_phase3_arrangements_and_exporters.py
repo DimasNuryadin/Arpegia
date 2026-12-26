@@ -318,7 +318,7 @@ class TestPhase3EndToEndOrchestrator:
         sf.write(tmp_path, wave.astype(np.float32), sr)
 
         try:
-            output = run_pipeline(tmp_path, styles=["Neo Soul", "Fingerstyle"])
+            output = run_pipeline(tmp_path, styles=["Neo Soul", "Fingerstyle"], mode="full")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)

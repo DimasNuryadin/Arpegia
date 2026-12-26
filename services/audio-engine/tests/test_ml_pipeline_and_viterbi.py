@@ -234,6 +234,7 @@ class TestDemucsStemSeparator:
 
         monkeypatch.setenv("ARPEGIA_ENABLE_DEMUCS", "true")
         monkeypatch.setattr(DemucsStemSeparator, "is_available", classmethod(lambda cls: True))
+        monkeypatch.setattr(DemucsStemSeparator, "_separate_in_process", lambda self, *a, **kw: None)
         monkeypatch.setattr("subprocess.run", mock_subprocess_run)
 
         separator = DemucsStemSeparator()
@@ -300,7 +301,7 @@ class TestDemucsStemSeparator:
         monkeypatch.setattr("subprocess.run", mock_subprocess_run)
 
         try:
-            output = run_pipeline(in_path)
+            output = run_pipeline(in_path, mode="full")
             assert "metadata" in output
             assert "tablature" in output
 
