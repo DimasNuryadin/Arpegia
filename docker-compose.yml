@@ -46,17 +46,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
     volumes:
       - ./apps/api:/app
       - ./services/audio-engine:/services/audio-engine
     restart: unless-stopped
 
   audio-engine:
+    profiles: ["full"]
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile.audio-engine
@@ -72,6 +68,7 @@ services:
     restart: unless-stopped
 
   postgres:
+    profiles: ["full"]
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: arpegia
@@ -90,6 +87,7 @@ services:
     restart: unless-stopped
 
   redis:
+    profiles: ["full"]
     image: redis:7-alpine
     ports:
       - "6379:6379"

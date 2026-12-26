@@ -12,29 +12,76 @@ Plus pre-computed:
 - Backing Track: All instruments without guitar
 """
 
-import os
+import importlib.util
 import shutil
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, Any, Optional
-import torch
-import torchaudio
 import soundfile as sf
-import demucs.pretrained
-from demucs.apply import apply_model
+
+
+class StemSeparationUnavailableError(RuntimeError):
+    """Raised when optional PyTorch/Demucs dependencies are not installed."""
 
 
 class StemSeparatorService:
-    def __init__(self, model_name: str = "htdemucs_6s"):
+    def __init__(self, model_name: str = "htdemucs_6s", ttl_seconds: int = 3600):
         self.model_name = model_name
+        self.ttl_seconds = ttl_seconds
         self._model = None
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._device: Optional[str] = None
         self.storage_dir = Path(tempfile.gettempdir()) / "arpegia_stems"
         self.storage_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def is_available() -> bool:
+        """Return True only if optional neural stem dependencies are importable."""
+        return (
+            importlib.util.find_spec("torch") is not None
+            and importlib.util.find_spec("torchaudio") is not None
+            and importlib.util.find_spec("demucs") is not None
+        )
+
+    @property
+    def device(self) -> str:
+        if self._device is None:
+            if not self.is_available():
+                return "unavailable"
+            import torch
+
+            self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        return self._device
+
+    def cleanup_expired_stems(self, max_age_seconds: Optional[int] = None) -> int:
+        """Delete stem output directories older than max_age_seconds."""
+        cutoff = time.time() - (
+            self.ttl_seconds if max_age_seconds is None else max_age_seconds
+        )
+        removed = 0
+        if not self.storage_dir.exists():
+            return 0
+        for entry in self.storage_dir.iterdir():
+            if not entry.is_dir():
+                continue
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+            except OSError:
+                continue
+        return removed
+
     def get_model(self):
+        if not self.is_available():
+            raise StemSeparationUnavailableError(
+                "Neural stem separation requires PyTorch, Torchaudio, and Demucs. "
+                "Install apps/api/requirements.txt (Full profile) to enable this feature."
+            )
         if self._model is None:
+            import demucs.pretrained
+
             self._model = demucs.pretrained.get_model(self.model_name)
             self._model.to(self.device)
             self._model.eval()
@@ -46,6 +93,18 @@ class StemSeparatorService:
         job_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Separates an audio file into isolated stems using HTDemucs 6s."""
+        if not self.is_available():
+            raise StemSeparationUnavailableError(
+                "Neural stem separation requires PyTorch, Torchaudio, and Demucs. "
+                "Install apps/api/requirements.txt (Full profile) to enable this feature."
+            )
+
+        import torch
+        import torchaudio
+        from demucs.apply import apply_model
+
+        self.cleanup_expired_stems()
+
         if job_id is None:
             job_id = str(uuid.uuid4())[:8]
 

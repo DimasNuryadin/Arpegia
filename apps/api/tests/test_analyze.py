@@ -125,7 +125,7 @@ async def test_analyze_valid_mp3(client: AsyncClient) -> None:
 @pytest.mark.anyio
 async def test_analyze_valid_wav(client: AsyncClient) -> None:
     """Verify upload of a valid WAV file and duration parsing."""
-    wav_bytes = create_mock_wav_bytes(duration_seconds=2.5, sample_rate=8000)
+    wav_bytes = create_synthetic_chord_wav_bytes(duration_seconds=2.5)
     files = {"file": ("guitar_solo.wav", wav_bytes, "audio/wav")}
 
     response = await client.post("/api/v1/analyze", files=files)

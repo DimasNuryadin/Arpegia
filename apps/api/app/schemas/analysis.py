@@ -18,6 +18,7 @@ ArrangementStyle = Literal[
 ExportFormat = Literal["midi", "musicxml", "ascii", "pdf"]
 VoiceRole = Literal["melody", "bass", "harmony", "percussive"]
 AnalysisMode = Literal["fast_chords", "full"]
+TablatureSource = Literal["audio_transcription", "practice_pattern", "demo", "none"]
 
 
 # ============================================================================
@@ -158,6 +159,10 @@ class TablatureData(BaseModel):
         default="",
         description="Pre-rendered 6-line ASCII tablature preview for export/quick view",
     )
+    source: Optional[TablatureSource] = Field(
+        default=None,
+        description="Origin of tablature data ('audio_transcription', 'practice_pattern', 'demo', or 'none')",
+    )
 
 
 class ChordDiagram(BaseModel):
@@ -262,6 +267,10 @@ class TablatureUpdateRequest(BaseModel):
     ascii_tab: Optional[str] = Field(
         default=None,
         description="Optional client-provided ASCII tab (server always regenerates canonical ascii_tab)",
+    )
+    arrangement_id: Optional[str] = Field(
+        default=None,
+        description="Optional arrangement variation ID to update instead of primary tablature",
     )
 
 

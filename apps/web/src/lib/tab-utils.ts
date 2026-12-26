@@ -1,5 +1,5 @@
-import {
-  DEFAULT_GUITAR_TUNING,
+import { DEFAULT_GUITAR_TUNING } from "../types";
+import type {
   TabMeasure,
   TabNote,
   TabTechnique,

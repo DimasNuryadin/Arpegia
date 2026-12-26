@@ -56,7 +56,7 @@ const NOTE_TO_INDEX: Record<string, number> = {
 };
 
 const CHORD_TOKEN_RE =
-  /^([A-G][#b]?)(m(?:aj)?|min|dim|aug|sus|add)?([0-9]*[a-z0-9#b+-]*)(?:\/([A-G][#b]?))?$/;
+  /^([A-G][#b]?)(?:(?:maj|min|dim|aug|sus|add|m|M)?(?:13|11|9|7|6\/9|6|5|4|2|°7|°|ø|\+|-)?(?:\((?:b5|#5|b9|#9|#11|b13|add9|sus2|sus4|maj7|no3|no5)\)|(?:b5|#5|b9|#9|#11|b13|sus2|sus4|add9|add11|add13|maj7|maj9|maj11|maj13|dim7|aug7|no3|no5))*)(?:\/([A-G][#b]?))?$/;
 
 const SECTION_HEADER_RE =
   /^\s*\[(?:Intro|Verse|Chorus|Pre-Chorus|Bridge|Outro|Solo|Interlude|Refrain|Instrumental|Coda).*?\]\s*$/i;
@@ -245,7 +245,7 @@ const OPEN_CHORD_VOICINGS: Record<string, Omit<ChordDiagram, "chord">> = {
   G: { frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, 0, 0, 0, 3], base_fret: 1 },
   G7: { frets: [3, 2, 0, 0, 0, 1], fingers: [3, 2, 0, 0, 0, 1], base_fret: 1 },
   Gmaj7: { frets: [3, 2, 0, 0, 0, 2], fingers: [3, 2, 0, 0, 0, 1], base_fret: 1 },
-  Gsus4: { frets: [3, 2, 0, 0, 1, 3], fingers: [2, 1, 0, 0, 1, 4], base_fret: 1 },
+  Gsus4: { frets: [3, 3, 0, 0, 1, 3], fingers: [2, 3, 0, 0, 1, 4], base_fret: 1 },
   G7sus4: { frets: [3, 3, 0, 0, 1, 1], fingers: [2, 3, 0, 0, 1, 1], base_fret: 1 },
   "G/B": { frets: [-1, 2, 0, 0, 3, 3], fingers: [0, 1, 0, 0, 3, 4], base_fret: 1 },
   A: { frets: [-1, 0, 2, 2, 2, 0], fingers: [0, 0, 1, 2, 3, 0], base_fret: 1 },
@@ -524,21 +524,34 @@ export function resolveDynamicChordDiagram(chordName: string): ChordDiagram {
     ((quality.startsWith("m") && !quality.startsWith("maj")) ||
       quality.startsWith("min"));
   const isMaj7 = quality.includes("maj7") || quality.includes("maj9");
-  const isDom7 = !isMaj7 && (quality.includes("7") || quality.includes("9") || quality.includes("11"));
+  const isAdd9 = quality.includes("add9");
+  const isSixth =
+    /(?:^|[^0-9])6(?:\/9)?(?:$|[^0-9])/.test(quality) &&
+    !quality.includes("7") &&
+    !quality.includes("9") &&
+    !quality.includes("11") &&
+    !quality.includes("13");
+  const isDom7 =
+    !isMaj7 &&
+    !isAdd9 &&
+    (quality.includes("7") ||
+      quality.includes("9") ||
+      quality.includes("11") ||
+      quality.includes("13"));
   const isSus4 = quality.includes("sus4");
   const isSus2 = quality.includes("sus2");
   const isPower5 = quality === "5";
 
   let diagram: ChordDiagram;
 
-  if (aFret <= 8 && aFret < eFret) {
+  // Prefer A-shape for sus2 when E-shape would be used, keeping the voicing free of major 3rd
+  const useAShape = (aFret <= 8 && aFret < eFret) || (isSus2 && !(aFret <= 8 && aFret < eFret));
+
+  if (useAShape) {
     // A-shape movable form on string 5 at fret f
     const f = aFret;
     if (isDim7) {
       diagram = { chord: chordName, frets: [-1, f, f + 1, f - 1, f + 1, -1], fingers: [0, 2, 3, 1, 4, 0], base_fret: Math.max(1, f - 1) };
-      if (f <= 1) {
-        diagram = { chord: chordName, frets: [-1, f, f + 1, f + 3, f + 1, -1], fingers: [0, 1, 2, 4, 3, 0], base_fret: f };
-      }
     } else if (isHalfDim) {
       diagram = { chord: chordName, frets: [-1, f, f + 1, f, f + 1, -1], fingers: [0, 1, 3, 2, 4, 0], base_fret: f };
     } else if (isDim) {
@@ -547,6 +560,12 @@ export function resolveDynamicChordDiagram(chordName: string): ChordDiagram {
       diagram = { chord: chordName, frets: [-1, f, f + 3, f + 2, f + 2, -1], fingers: [0, 1, 4, 2, 3, 0], base_fret: f };
     } else if (isPower5) {
       diagram = { chord: chordName, frets: [-1, f, f + 2, f + 2, -1, -1], fingers: [0, 1, 3, 4, 0, 0], base_fret: f };
+    } else if (isMinor && isSixth) {
+      diagram = { chord: chordName, frets: [-1, f, f + 2, f + 2, f + 1, f + 2], fingers: [0, 1, 2, 3, 1, 4], base_fret: f };
+    } else if (isSixth) {
+      diagram = { chord: chordName, frets: [-1, f, f + 2, f + 2, f + 2, f + 2], fingers: [0, 1, 2, 3, 3, 4], base_fret: f };
+    } else if (isAdd9) {
+      diagram = { chord: chordName, frets: [-1, f, f + 2, f + 4, f + 2, f], fingers: [0, 1, 2, 4, 3, 1], base_fret: f };
     } else if (isMinor && isDom7) {
       diagram = { chord: chordName, frets: [-1, f, f + 2, f, f + 1, f], fingers: [0, 1, 3, 1, 2, 1], base_fret: f };
     } else if (isMinor) {
@@ -569,9 +588,6 @@ export function resolveDynamicChordDiagram(chordName: string): ChordDiagram {
     const f = eFret;
     if (isDim7) {
       diagram = { chord: chordName, frets: [f, -1, f - 1, f, f - 1, -1], fingers: [2, 0, 1, 4, 1, 0], base_fret: Math.max(1, f - 1) };
-      if (f <= 1) {
-        diagram = { chord: chordName, frets: [f, f + 1, f, f + 1, -1, -1], fingers: [1, 2, 1, 3, 0, 0], base_fret: f };
-      }
     } else if (isHalfDim) {
       diagram = { chord: chordName, frets: [f, -1, f, f, f - 1, -1], fingers: [2, 0, 3, 4, 1, 0], base_fret: Math.max(1, f - 1) };
       if (f <= 1) {
@@ -583,6 +599,12 @@ export function resolveDynamicChordDiagram(chordName: string): ChordDiagram {
       diagram = { chord: chordName, frets: [f, f + 3, f + 2, f + 1, f + 1, -1], fingers: [1, 4, 3, 2, 2, 0], base_fret: f };
     } else if (isPower5) {
       diagram = { chord: chordName, frets: [f, f + 2, f + 2, -1, -1, -1], fingers: [1, 3, 4, 0, 0, 0], base_fret: f };
+    } else if (isMinor && isSixth) {
+      diagram = { chord: chordName, frets: [f, f + 2, f - 1, f, f, f], fingers: [2, 4, 1, 2, 2, 2], base_fret: Math.max(1, f - 1) };
+    } else if (isSixth) {
+      diagram = { chord: chordName, frets: [f, f + 2, f - 1, f + 1, f, f], fingers: [2, 4, 1, 3, 2, 2], base_fret: Math.max(1, f - 1) };
+    } else if (isAdd9) {
+      diagram = { chord: chordName, frets: [f, f + 2, f + 4, f + 1, f, f], fingers: [1, 3, 4, 2, 1, 1], base_fret: f };
     } else if (isMinor && isDom7) {
       diagram = { chord: chordName, frets: [f, f + 2, f, f, f, f], fingers: [1, 3, 1, 1, 1, 1], base_fret: f };
     } else if (isMinor) {
@@ -595,8 +617,6 @@ export function resolveDynamicChordDiagram(chordName: string): ChordDiagram {
       diagram = { chord: chordName, frets: [f, f + 2, f, f + 1, f, f], fingers: [1, 3, 1, 2, 1, 1], base_fret: f };
     } else if (isSus4) {
       diagram = { chord: chordName, frets: [f, f + 2, f + 2, f + 2, f, f], fingers: [1, 2, 3, 4, 1, 1], base_fret: f };
-    } else if (isSus2) {
-      diagram = { chord: chordName, frets: [f, f + 2, f + 4, f, f, f], fingers: [1, 2, 4, 1, 1, 1], base_fret: f };
     } else {
       diagram = { chord: chordName, frets: [f, f + 2, f + 2, f + 1, f, f], fingers: [1, 3, 4, 2, 1, 1], base_fret: f };
     }

@@ -60,6 +60,12 @@ export type VoiceRole = "melody" | "bass" | "harmony" | "percussive";
 
 export type AnalysisMode = "fast_chords" | "full";
 
+export type TablatureSource =
+  | "audio_transcription"
+  | "practice_pattern"
+  | "demo"
+  | "none";
+
 export const DEFAULT_GUITAR_TUNING: string[] = [
   "E2",
   "A2",
@@ -95,6 +101,7 @@ export interface TablatureData {
   difficulty: DifficultyLevel;
   measures: TabMeasure[];
   ascii_tab: string; // pre-rendered 6-line ASCII tablature preview for export/quick view
+  source?: TablatureSource;
 }
 
 export interface TabNoteEdit {
@@ -113,6 +120,7 @@ export interface TablatureUpdateRequest {
   difficulty?: DifficultyLevel;
   measures?: TabMeasure[];
   notes?: TabNoteEdit[];
+  arrangement_id?: string | null;
 }
 
 export interface TabChordEvent {

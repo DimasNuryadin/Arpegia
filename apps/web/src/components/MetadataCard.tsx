@@ -57,7 +57,11 @@ export const MetadataCard = React.memo(function MetadataCard({
           </span>
           <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{(averageConfidence * 100).toFixed(0)}% conf</span>
+            <span>
+              {chordsCount > 0
+                ? `${(averageConfidence * 100).toFixed(0)}% conf`
+                : "—"}
+            </span>
           </span>
         </div>
       </div>

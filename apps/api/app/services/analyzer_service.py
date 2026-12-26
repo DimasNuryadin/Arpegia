@@ -341,8 +341,7 @@ def synthesize_chord_diagrams(chords: List[ChordItem]) -> List[ChordDiagram]:
             seen.add(item.chord)
             diagrams.append(resolve_chord_diagram(item.chord))
     if not diagrams:
-        for default_chord in ["G", "Em", "C", "D"]:
-            diagrams.append(resolve_chord_diagram(default_chord))
+        return []
     return diagrams
 
 
@@ -352,72 +351,59 @@ def synthesize_tablature(
     capo: int = 0,
     difficulty: TabDifficultyType = "Beginner",
 ) -> TablatureData:
-    """Synthesize physically consistent guitar tablature from detected chords."""
+    """Synthesize physically consistent guitar practice-pattern tablature from detected chords.
+
+    Silent/no-chord segments ('N', '', '-') produce empty rest measures with zero notes.
+    Empty chord lists produce empty tablature rather than fabricated demo notes.
+    """
     active_tuning = (
         list(tuning) if (tuning and len(tuning) == 6) else list(DEFAULT_GUITAR_TUNING)
     )
 
-    # When the first chord is G (or chords list is empty), include the canonical Measure 1
-    # from docs/api-contract.md so contract verification tests match exact expectations.
-    if not chords or chords[0].chord == "G":
-        first_end = chords[0].end_time if chords else 2.4
-        step = round(first_end / 4.0, 2) if first_end > 0 else 0.6
-        pattern: List[Tuple[int, int, float, VoiceRole]] = [
-            (6, 3, 0.95, "bass"),     # G2
-            (4, 0, 0.93, "harmony"),  # D3
-            (3, 0, 0.94, "melody"),   # G3
-            (2, 0, 0.92, "melody"),   # B3
-        ]
-        notes: List[TabNote] = []
-        for idx, (string_num, fret_num, conf, voice_role) in enumerate(pattern, start=1):
-            midi_val, note_name = compute_pitch_from_string_fret(
-                string_num, fret_num, active_tuning, capo
-            )
-            notes.append(
-                TabNote(
-                    id=f"note-{idx}",
-                    start_time=round((idx - 1) * step, 2),
-                    duration=step,
-                    string=string_num,
-                    fret=fret_num,
-                    midi=midi_val,
-                    note_name=note_name,
-                    confidence=conf,
-                    technique="normal",
-                    voice=voice_role,
-                )
-            )
-        measures = [
-            TabMeasure(
-                measure_number=1,
-                start_time=0.0,
-                end_time=first_end,
-                notes=notes,
-            )
-        ]
-        ascii_tab = render_ascii_tab(measures, active_tuning)
+    if not chords:
         return TablatureData(
             tuning=active_tuning,
             capo=capo,
             difficulty=difficulty,
-            measures=measures,
-            ascii_tab=ascii_tab,
+            measures=[],
+            ascii_tab="",
+            source="none",
         )
 
-    measures = []
+    measures: List[TabMeasure] = []
     note_counter = 1
-    for m_idx, chord_item in enumerate(chords[:32], start=1):
-        diagram = resolve_chord_diagram(chord_item.chord)
+    for m_idx, chord_item in enumerate(chords, start=1):
+        symbol = (chord_item.chord or "").strip()
+        if not symbol or symbol.upper() == "N" or symbol in ("-", "—"):
+            measures.append(
+                TabMeasure(
+                    measure_number=m_idx,
+                    start_time=chord_item.start_time,
+                    end_time=chord_item.end_time,
+                    notes=[],
+                )
+            )
+            continue
+
+        diagram = resolve_chord_diagram(symbol)
         playable_strings: List[Tuple[int, int]] = []
         for idx, fret_val in enumerate(diagram.frets):
             if fret_val >= 0:
                 string_num = 6 - idx
                 playable_strings.append((string_num, fret_val))
         if not playable_strings:
-            playable_strings = [(6, 3), (4, 0), (3, 0), (2, 0)]
+            measures.append(
+                TabMeasure(
+                    measure_number=m_idx,
+                    start_time=chord_item.start_time,
+                    end_time=chord_item.end_time,
+                    notes=[],
+                )
+            )
+            continue
 
         selected = playable_strings[:4]
-        span = max(0.4, chord_item.end_time - chord_item.start_time)
+        span = max(0.05, chord_item.end_time - chord_item.start_time)
         step = round(span / len(selected), 2)
         m_notes: List[TabNote] = []
         for n_idx, (string_num, fret_num) in enumerate(selected):
@@ -433,7 +419,7 @@ def synthesize_tablature(
                     fret=fret_num,
                     midi=midi_val,
                     note_name=note_name,
-                    confidence=round(min(1.0, max(0.5, chord_item.confidence)), 2),
+                    confidence=round(min(1.0, max(0.0, chord_item.confidence)), 2),
                     technique="normal",
                     voice=infer_voice_role(string_num),
                 )
@@ -449,13 +435,14 @@ def synthesize_tablature(
             )
         )
 
-    ascii_tab = render_ascii_tab(measures, active_tuning)
+    ascii_tab = render_ascii_tab(measures, active_tuning) if any(m.notes for m in measures) else ""
     return TablatureData(
         tuning=active_tuning,
         capo=capo,
         difficulty=difficulty,
         measures=measures,
         ascii_tab=ascii_tab,
+        source="practice_pattern",
     )
 
 
@@ -714,14 +701,43 @@ class AnalyzerService:
     interactive tab editing, and AI style arrangement generation.
     """
 
+    MAX_STORED_JOBS = 200
+    JOB_TTL_SECONDS = 3600 * 6  # 6 hours
+
     def __init__(self) -> None:
-        # In-memory job repository (automatic zero-dependency store)
+        # In-memory job repository (automatic zero-dependency store with bounded eviction)
         self._jobs: Dict[str, AnalysisResponse] = {}
+        self._job_timestamps: Dict[str, float] = {}
         # Thread-safe job progress registry and WebSocket subscribers (Phase 4)
         self._progress_registry: Dict[str, JobProgressEvent] = {}
         self._job_subscribers: Dict[str, List[asyncio.Queue]] = {}
         self._lock = threading.RLock()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def _evict_stale_jobs_locked(self) -> None:
+        """Evict expired or excess in-memory jobs (caller must hold self._lock)."""
+        import time
+
+        now = time.time()
+        expired = [
+            jid
+            for jid, ts in self._job_timestamps.items()
+            if (now - ts) > self.JOB_TTL_SECONDS
+        ]
+        for jid in expired:
+            self._jobs.pop(jid, None)
+            self._progress_registry.pop(jid, None)
+            self._job_subscribers.pop(jid, None)
+            self._job_timestamps.pop(jid, None)
+
+        while len(self._jobs) > self.MAX_STORED_JOBS:
+            oldest_jid = min(self._job_timestamps, key=self._job_timestamps.get, default=None)
+            if oldest_jid is None:
+                break
+            self._jobs.pop(oldest_jid, None)
+            self._progress_registry.pop(oldest_jid, None)
+            self._job_subscribers.pop(oldest_jid, None)
+            self._job_timestamps.pop(oldest_jid, None)
 
     def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         """Set the active asyncio event loop for threadsafe cross-thread scheduling."""
@@ -918,8 +934,13 @@ class AnalyzerService:
         return self._jobs.get(job_id)
 
     def save_job(self, job: AnalysisResponse) -> None:
-        """Save an analysis job result to the store."""
-        self._jobs[job.job_id] = job
+        """Save an analysis job result to the store with bounded TTL/size eviction."""
+        import time
+
+        with self._lock:
+            self._jobs[job.job_id] = job
+            self._job_timestamps[job.job_id] = time.time()
+            self._evict_stale_jobs_locked()
 
     def validate_file_metadata(self, filename: Optional[str], content_type: Optional[str]) -> None:
         """Validate filename extension and MIME type."""
@@ -1061,7 +1082,7 @@ class AnalyzerService:
     def _parse_engine_tablature(
         self, raw_tablature: Any, chords: List[ChordItem]
     ) -> TablatureData:
-        """Parse `tablature` from audio-engine or synthesize fallback tablature."""
+        """Parse `tablature` from audio-engine or synthesize clearly labeled practice pattern."""
         if raw_tablature:
             try:
                 tab_data = (
@@ -1070,7 +1091,10 @@ class AnalyzerService:
                     else TablatureData.model_validate(raw_tablature)
                 )
                 if tab_data.measures:
-                    return self._normalize_tablature(tab_data)
+                    normalized = self._normalize_tablature(tab_data)
+                    if normalized.source is None:
+                        normalized.source = "audio_transcription"
+                    return normalized
             except Exception as exc:
                 logger.warning("Invalid tablature payload from engine (%s); synthesizing.", exc)
 
@@ -1787,7 +1811,24 @@ class AnalyzerService:
                 detail=f"Analysis job '{job_id}' not found.",
             )
 
-        current_tab = job.tablature.model_copy(deep=True)
+        target_arrangement_idx: Optional[int] = None
+        if update_req.arrangement_id is not None:
+            for idx, arr in enumerate(job.arrangements):
+                if arr.arrangement_id == update_req.arrangement_id:
+                    target_arrangement_idx = idx
+                    break
+            if target_arrangement_idx is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail={
+                        "code": "ARRANGEMENT_NOT_FOUND",
+                        "message": f"Arrangement '{update_req.arrangement_id}' not found on job '{job_id}'.",
+                        "details": {"job_id": job_id, "arrangement_id": update_req.arrangement_id},
+                    },
+                )
+            current_tab = job.arrangements[target_arrangement_idx].tablature.model_copy(deep=True)
+        else:
+            current_tab = job.tablature.model_copy(deep=True)
 
         if update_req.tuning is not None:
             if len(update_req.tuning) != 6:
@@ -1882,7 +1923,15 @@ class AnalyzerService:
         # Regenerate 6-line ASCII tab
         current_tab.ascii_tab = render_ascii_tab(current_tab.measures, current_tab.tuning)
 
-        updated_job = job.model_copy(update={"tablature": current_tab})
+        if target_arrangement_idx is not None:
+            updated_arrangements = list(job.arrangements)
+            updated_arr = updated_arrangements[target_arrangement_idx].model_copy(
+                update={"tablature": current_tab}
+            )
+            updated_arrangements[target_arrangement_idx] = updated_arr
+            updated_job = job.model_copy(update={"arrangements": updated_arrangements})
+        else:
+            updated_job = job.model_copy(update={"tablature": current_tab})
         self.save_job(updated_job)
         return updated_job
 

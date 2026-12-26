@@ -312,8 +312,16 @@ def serialize_ascii(
     if not ascii_staff or len(ascii_staff.splitlines()) < 6:
         ascii_staff = render_ascii_tab(tablature.measures, tablature.tuning)
 
+    source_labels = {
+        "audio_transcription": "Audio Transcription",
+        "practice_pattern": "Practice Pattern (generated from detected chords)",
+        "demo": "Demo Sample",
+        "none": "None (no notes)",
+    }
+    source_label = source_labels.get(getattr(tablature, "source", None) or "", "Unspecified")
     header_lines: List[str] = [
         f"# Arpegia Guitar Tablature — {metadata.filename}",
+        f"# Source: {source_label}",
         f"# Key: {metadata.key} | BPM: {metadata.bpm} | Time: {metadata.time_signature} | Capo: {tablature.capo} | Difficulty: {tablature.difficulty}",
     ]
     if variation is not None:

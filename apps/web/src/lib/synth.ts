@@ -1,9 +1,9 @@
 // High-Fidelity Web Audio API Guitar Engine: Real Sampled Soundfont + Karplus-Strong Physical Modeling String Synth
 // Supports: Acoustic Steel String, Nylon Classical, Clean Electric, Jazz Hollowbody, Overdriven Guitar
 
-import {
+import { DEFAULT_GUITAR_TUNING } from "../types";
+import type {
   ChordDiagram,
-  DEFAULT_GUITAR_TUNING,
   TabMeasure,
   TabNote,
   TabTechnique,

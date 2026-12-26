@@ -25,7 +25,6 @@ import { CANONICAL_TUNING_PRESETS } from "./tuner-dsp";
 import { matchChromaToChord } from "./chord-dsp";
 import {
   buildMockArrangementVariation,
-  DEFAULT_FINGERSTYLE_ARRANGEMENT,
   MOCK_ANALYSIS_RESPONSE,
   resolveChordDiagram,
 } from "./mock-data";
@@ -43,6 +42,7 @@ export interface AnalyzeOptions {
   mockMode?: boolean;
   mode?: AnalysisMode;
   pollIntervalMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface UpdateTablatureResult {
@@ -169,10 +169,9 @@ export class ArpegiaApiClient {
     };
     const tablature = this.normalizeTablature(rawTablature);
 
-    const rawArrangements =
-      data.arrangements && data.arrangements.length > 0
-        ? data.arrangements
-        : [DEFAULT_FINGERSTYLE_ARRANGEMENT];
+    const rawArrangements = Array.isArray(data.arrangements)
+      ? data.arrangements
+      : [];
 
     const arrangements: ArrangementVariation[] = rawArrangements.map((arr) => ({
       ...arr,
@@ -269,9 +268,23 @@ export class ArpegiaApiClient {
       return this.simulateMockPipeline(file, { ...options, mode });
     }
 
+    const externalSignal = options?.signal;
+    if (externalSignal?.aborted) {
+      const abortErr = new Error("Analisis dibatalkan.");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+
     const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+
     const timeoutMs = mode === "full" ? 120000 : 60000;
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
 
     try {
       options?.onProgress?.(
@@ -374,7 +387,13 @@ export class ArpegiaApiClient {
       };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
       if (err instanceof Error && err.name === "AbortError") {
+        if (externalSignal?.aborted && !timedOut) {
+          const cancelErr = new Error("Analisis dibatalkan.");
+          cancelErr.name = "AbortError";
+          throw cancelErr;
+        }
         throw new Error(
           `Permintaan analisis timeout setelah ${Math.round(
             timeoutMs / 1000
@@ -409,12 +428,23 @@ export class ArpegiaApiClient {
       800;
 
     return new Promise<AnalysisResponse>((resolve, reject) => {
+      const signal = options?.signal;
       let isFinished = false;
       let pollingIntervalId: ReturnType<typeof setInterval> | null = null;
       let ws: WebSocket | null = null;
       let pollFailures = 0;
 
+      const onAbort = () => {
+        if (isFinished) return;
+        isFinished = true;
+        cleanup();
+        const cancelErr = new Error("Analisis dibatalkan.");
+        cancelErr.name = "AbortError";
+        reject(cancelErr);
+      };
+
       const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
         if (pollingIntervalId) {
           clearInterval(pollingIntervalId);
           pollingIntervalId = null;
@@ -437,6 +467,12 @@ export class ArpegiaApiClient {
           ws = null;
         }
       };
+
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
 
       const handleSuccess = async (event: JobProgressEvent) => {
         if (isFinished) return;
@@ -503,7 +539,7 @@ export class ArpegiaApiClient {
         const poll = async () => {
           if (isFinished) return;
           try {
-            const res = await fetch(this.getProgressUrl(jobId));
+            const res = await fetch(this.getProgressUrl(jobId), { signal });
             if (!res.ok) {
               pollFailures++;
               if (pollFailures > 12) {
@@ -649,14 +685,22 @@ export class ArpegiaApiClient {
     currentAnalysis: AnalysisResponse,
     mockMode = false
   ): Promise<UpdateTablatureResult> {
-    const optimisticTablature = applyTablatureUpdate(
-      currentAnalysis.tablature,
-      payload
-    );
-    const optimisticAnalysis: AnalysisResponse = {
-      ...currentAnalysis,
-      tablature: optimisticTablature,
-    };
+    const optimisticAnalysis: AnalysisResponse = payload.arrangement_id
+      ? {
+          ...currentAnalysis,
+          arrangements: (currentAnalysis.arrangements || []).map((arr) =>
+            arr.arrangement_id === payload.arrangement_id
+              ? {
+                  ...arr,
+                  tablature: applyTablatureUpdate(arr.tablature, payload),
+                }
+              : arr
+          ),
+        }
+      : {
+          ...currentAnalysis,
+          tablature: applyTablatureUpdate(currentAnalysis.tablature, payload),
+        };
 
     const envMock = process.env.NEXT_PUBLIC_USE_MOCK === "true";
     const isMock = typeof mockMode === "boolean" ? mockMode : envMock;
@@ -817,6 +861,7 @@ export class ArpegiaApiClient {
     activeTitle?: string;
     activeStyle?: string;
     mockMode?: boolean;
+    skipBackend?: boolean;
   }): Promise<ExportTablatureResult> {
     const {
       jobId,
@@ -827,6 +872,7 @@ export class ArpegiaApiClient {
       activeTitle,
       activeStyle,
       mockMode = false,
+      skipBackend = false,
     } = params;
 
     const envMock = process.env.NEXT_PUBLIC_USE_MOCK === "true";
@@ -855,8 +901,10 @@ export class ArpegiaApiClient {
       };
     };
 
-    if (isMock) {
-      return triggerFallback();
+    if (isMock || skipBackend) {
+      return triggerFallback(
+        skipBackend ? "Menggunakan salinan editor terbaru (belum tersimpan di server)" : undefined
+      );
     }
 
     try {
@@ -985,6 +1033,11 @@ export class ArpegiaApiClient {
 
     for (let i = 0; i < stages.length; i++) {
       await new Promise((resolve) => setTimeout(resolve, delayPerStage));
+      if (options?.signal?.aborted) {
+        const cancelErr = new Error("Analisis dibatalkan.");
+        cancelErr.name = "AbortError";
+        throw cancelErr;
+      }
       const current = stages[i];
 
       const currentSteps: PipelineStepInfo[] = CANONICAL_PIPELINE_STAGES.map(

@@ -6,7 +6,7 @@
  * for instant offline/mock feedback and WebSocket fallback.
  */
 
-import { ChordDiagram, LiveChordDetectionResult } from "../types";
+import type { ChordDiagram, LiveChordDetectionResult } from "../types";
 
 export const PITCH_CLASSES = [
   "C",

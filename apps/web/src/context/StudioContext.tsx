@@ -6,6 +6,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useRef,
   ReactNode,
 } from "react";
 import {
@@ -157,6 +158,25 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [showUploadZone, setShowUploadZone] = useState<boolean>(true);
   const [analysisMode, setAnalysisMode] = useState<AnalysisMode>("fast_chords");
   const [lastAttemptedFile, setLastAttemptedFile] = useState<File | null>(null);
+  const [unsavedTabKeys, setUnsavedTabKeys] = useState<Record<string, boolean>>({});
+  const activeRequestIdRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const cancelActiveRequest = useCallback(() => {
+    activeRequestIdRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  }, []);
+
+  const beginRequest = useCallback(() => {
+    cancelActiveRequest();
+    const requestId = activeRequestIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    return { requestId, signal: controller.signal };
+  }, [cancelActiveRequest]);
 
   // Resolve currently active arrangement variation and tablature data
   const activeArrangement = useMemo(() => {
@@ -175,14 +195,32 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [activeArrangement, analysisData.tablature]);
 
   const activeTabTitle = useMemo(() => {
-    return activeArrangement
-      ? `${activeArrangement.title} (${activeArrangement.style})`
-      : `Original Transcription Tab (${analysisData.metadata.filename})`;
-  }, [activeArrangement, analysisData.metadata.filename]);
+    if (activeArrangement) {
+      return `${activeArrangement.title} (${activeArrangement.style})`;
+    }
+    const source = activeTablature.source;
+    const mode = analysisData.analysis_mode;
+    if (source === "practice_pattern" || (!source && mode === "fast_chords")) {
+      return `Practice Pattern (${analysisData.metadata.filename})`;
+    }
+    if (source === "demo") {
+      return `Demo Sample (${analysisData.metadata.filename})`;
+    }
+    if (source === "none" || activeTablature.measures.length === 0) {
+      return `No Tablature (${analysisData.metadata.filename})`;
+    }
+    return `Audio Transcription (${analysisData.metadata.filename})`;
+  }, [
+    activeArrangement,
+    activeTablature.source,
+    activeTablature.measures.length,
+    analysisData.analysis_mode,
+    analysisData.metadata.filename,
+  ]);
 
-  // Calculate average AI confidence
+  // Calculate average AI confidence (0 when no chords, never a fabricated 0.92)
   const averageConfidence = useMemo(() => {
-    if (!analysisData.chords || analysisData.chords.length === 0) return 0.92;
+    if (!analysisData.chords || analysisData.chords.length === 0) return 0;
     const sum = analysisData.chords.reduce((acc, c) => acc + c.confidence, 0);
     return sum / analysisData.chords.length;
   }, [analysisData.chords]);
@@ -190,6 +228,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // Handle file selection and analysis (POST /api/v1/analyze?async_mode=true&mode=fast_chords|full)
   const handleFileSelected = useCallback(
     async (file: File, mode: AnalysisMode = "fast_chords") => {
+      const { requestId, signal } = beginRequest();
       setUploadedFile(file);
       setLastAttemptedFile(file);
       setAnalysisMode(mode);
@@ -211,7 +250,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const response = await api.analyzeAudio(file, {
           mockMode,
           mode,
+          signal,
           onProgress: (percent, stageText, event) => {
+            if (requestId !== activeRequestIdRef.current) return;
             setUploadState((prev) => ({
               ...prev,
               progress: percent,
@@ -221,6 +262,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             }));
           },
           onProgressEvent: (event) => {
+            if (requestId !== activeRequestIdRef.current) return;
             setUploadState((prev) => ({
               ...prev,
               progress: event.overall_percent,
@@ -230,6 +272,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             }));
           },
           onTransportChange: (transport) => {
+            if (requestId !== activeRequestIdRef.current) return;
             setUploadState((prev) => ({
               ...prev,
               transport,
@@ -239,8 +282,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
         // Brief delay for the user to perceive completion
         await new Promise((resolve) => setTimeout(resolve, 250));
+        if (requestId !== activeRequestIdRef.current) return;
 
         setAnalysisData(response);
+        setUnsavedTabKeys({});
         setActiveArrangementId(null);
         const firstPlayableChord =
           response.chords.find((c) => c.chord && c.chord !== "N") ||
@@ -265,6 +310,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           `${modeLabel} selesai: "${file.name}" (${response.chords.length} chord, ${response.metadata.bpm} BPM, ${response.metadata.key})`
         );
       } catch (err: unknown) {
+        if (requestId !== activeRequestIdRef.current) return;
+        if (err instanceof Error && err.name === "AbortError") return;
         const msg =
           err instanceof Error
             ? err.message
@@ -277,20 +324,26 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           errorMessage: msg,
         }));
         setStatusNotice(null);
+      } finally {
+        if (requestId === activeRequestIdRef.current) {
+          abortControllerRef.current = null;
+        }
       }
     },
-    [mockMode]
+    [mockMode, beginRequest]
   );
 
   // 1-Click Demo Simulation (explicitly uses mockMode: true, NEVER sends a fake text file to live backend)
   const runDemoSimulation = useCallback(
     async (mode: AnalysisMode = "fast_chords") => {
+      const { requestId, signal } = beginRequest();
       const sampleFile = new File(
         ["demo"],
         "neo_soul_groove_g_major.mp3",
         { type: "audio/mpeg" }
       );
       setUploadedFile(null);
+      setLastAttemptedFile(null);
       setAnalysisMode(mode);
       setShowUploadZone(false);
       setStatusNotice(null);
@@ -307,7 +360,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const response = await api.analyzeAudio(sampleFile, {
           mockMode: true,
           mode,
+          signal,
           onProgress: (percent, stageText, event) => {
+            if (requestId !== activeRequestIdRef.current) return;
             setUploadState((prev) => ({
               ...prev,
               progress: percent,
@@ -317,6 +372,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             }));
           },
           onProgressEvent: (event) => {
+            if (requestId !== activeRequestIdRef.current) return;
             setUploadState((prev) => ({
               ...prev,
               progress: event.overall_percent,
@@ -326,6 +382,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             }));
           },
           onTransportChange: (transport) => {
+            if (requestId !== activeRequestIdRef.current) return;
             setUploadState((prev) => ({
               ...prev,
               transport,
@@ -334,7 +391,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         });
 
         await new Promise((resolve) => setTimeout(resolve, 200));
+        if (requestId !== activeRequestIdRef.current) return;
         setAnalysisData(response);
+        setUnsavedTabKeys({});
         setActiveArrangementId(null);
         const firstPlayableChord =
           response.chords.find((c) => c.chord && c.chord !== "N") ||
@@ -355,6 +414,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           `Demo Mode aktif: "${response.metadata.filename}" (${response.chords.length} chord, ${response.metadata.bpm} BPM)`
         );
       } catch (err: unknown) {
+        if (requestId !== activeRequestIdRef.current) return;
+        if (err instanceof Error && err.name === "AbortError") return;
         const msg = err instanceof Error ? err.message : "Demo simulation failed";
         setUploadState((prev) => ({
           ...prev,
@@ -363,9 +424,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           stage: "error",
           errorMessage: msg,
         }));
+      } finally {
+        if (requestId === activeRequestIdRef.current) {
+          abortControllerRef.current = null;
+        }
       }
     },
-    []
+    [beginRequest]
   );
 
   const handleSimulatePipeline = useCallback(async () => {
@@ -400,45 +465,53 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
   }, [uploadedFile, lastAttemptedFile, handleFileSelected, runDemoSimulation]);
 
-  // Handle Interactive Tablature Edit
+  // Handle Interactive Tablature Edit (syncs BOTH primary tab and arrangements to backend)
   const handleUpdateTablature = useCallback(
     async (payload: TablatureUpdateRequest) => {
-      if (activeArrangementId) {
-        setAnalysisData((prev) => ({
-          ...prev,
-          arrangements: (prev.arrangements || []).map((arr) =>
-            arr.arrangement_id === activeArrangementId
-              ? {
-                  ...arr,
-                  tablature: applyTablatureUpdate(arr.tablature, payload),
-                }
-              : arr
-          ),
-        }));
-        setStatusNotice(
-          `Updated note in arrangement "${
-            activeArrangement?.title || activeArrangementId
-          }".`
-        );
-        return;
-      }
+      const tabKey = activeArrangementId || "__primary__";
+      const scopedPayload: TablatureUpdateRequest = activeArrangementId
+        ? { ...payload, arrangement_id: activeArrangementId }
+        : payload;
 
-      setAnalysisData((prev) => ({
-        ...prev,
-        tablature: applyTablatureUpdate(prev.tablature, payload),
-      }));
+      const updatedSnapshot: AnalysisResponse = activeArrangementId
+        ? {
+            ...analysisData,
+            arrangements: (analysisData.arrangements || []).map((arr) =>
+              arr.arrangement_id === activeArrangementId
+                ? {
+                    ...arr,
+                    tablature: applyTablatureUpdate(arr.tablature, payload),
+                  }
+                : arr
+            ),
+          }
+        : {
+            ...analysisData,
+            tablature: applyTablatureUpdate(analysisData.tablature, payload),
+          };
+
+      setAnalysisData(updatedSnapshot);
+      setUnsavedTabKeys((prev) => ({ ...prev, [tabKey]: true }));
 
       const result = await api.updateTablature(
         analysisData.job_id,
-        payload,
-        analysisData,
+        scopedPayload,
+        updatedSnapshot,
         mockMode
       );
 
       setAnalysisData(result.analysis);
-      setStatusNotice(result.notice);
+      setUnsavedTabKeys((prev) => ({
+        ...prev,
+        [tabKey]: !result.persistedToBackend && !mockMode,
+      }));
+      setStatusNotice(
+        result.persistedToBackend || mockMode
+          ? result.notice
+          : `Belum tersimpan di server: ${result.notice}`
+      );
     },
-    [analysisData, mockMode, activeArrangementId, activeArrangement]
+    [analysisData, mockMode, activeArrangementId]
   );
 
   // Handle AI Arrangement Generation
@@ -478,9 +551,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [analysisData, mockMode]
   );
 
-  // Handle Multi-Format Export
+  // Handle Multi-Format Export (uses visible editor copy if current tab has unsaved edits)
   const handleExportFormat = useCallback(
     async (format: ExportFormat) => {
+      const tabKey = activeArrangementId || "__primary__";
+      const hasUnsaved = Boolean(unsavedTabKeys[tabKey]);
       const result = await api.exportTablature({
         jobId: analysisData.job_id,
         format,
@@ -489,8 +564,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         analysis: analysisData,
         activeTitle:
           activeArrangement?.title || analysisData.metadata.filename,
-        activeStyle: activeArrangement?.style || "Original Transcription",
+        activeStyle: activeArrangement?.style || activeTablature.source || "Original Transcription",
         mockMode,
+        skipBackend: hasUnsaved,
       });
       setStatusNotice(result.notice);
     },
@@ -500,40 +576,49 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       activeTablature,
       activeArrangement,
       mockMode,
+      unsavedTabKeys,
     ]
   );
 
-  // Reset state
-  const handleReset = () => {
+  // Reset state and cancel any in-flight request
+  const handleReset = useCallback(() => {
+    cancelActiveRequest();
     setUploadedFile(null);
+    setLastAttemptedFile(null);
     setShowUploadZone(true);
     setUploadState({
       isUploading: false,
       progress: 0,
       stage: "idle",
     });
-  };
+  }, [cancelActiveRequest]);
 
-  // Load a preset demo track
-  const handleLoadPreset = (presetKey: string) => {
-    const preset = PRESET_TRACKS[presetKey] || MOCK_ANALYSIS_RESPONSE;
-    setUploadedFile(null);
-    setShowUploadZone(false);
-    setUploadState({
-      isUploading: false,
-      progress: 0,
-      stage: "idle",
-    });
-    setAnalysisData(preset);
-    setActiveArrangementId(null);
-    if (preset.chords.length > 0) {
-      setActiveChord(preset.chords[0]);
-      setSelectedVoicingChord(preset.chords[0].chord);
-    }
-    setStatusNotice(
-      `Loaded preset: "${preset.metadata.filename}" (${preset.tablature.measures.length} measures)`
-    );
-  };
+  // Load a preset demo track and cancel any in-flight request
+  const handleLoadPreset = useCallback(
+    (presetKey: string) => {
+      cancelActiveRequest();
+      const preset = PRESET_TRACKS[presetKey] || MOCK_ANALYSIS_RESPONSE;
+      setUploadedFile(null);
+      setLastAttemptedFile(null);
+      setUnsavedTabKeys({});
+      setShowUploadZone(false);
+      setUploadState({
+        isUploading: false,
+        progress: 0,
+        stage: "idle",
+      });
+      setAnalysisData(preset);
+      setActiveArrangementId(null);
+      if (preset.chords.length > 0) {
+        setActiveChord(preset.chords[0]);
+        setSelectedVoicingChord(preset.chords[0].chord);
+      }
+      setStatusNotice(
+        `Loaded preset: "${preset.metadata.filename}" (${preset.tablature.measures.length} measures)`
+      );
+    },
+    [cancelActiveRequest]
+  );
 
   const handleActiveChordChange = useCallback((chord: ChordData | null) => {
     setActiveChord(chord);
