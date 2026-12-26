@@ -79,3 +79,10 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Local audit reports & re-check artifacts (keep local only)
+Audit-Arpegia.md
+Audit-Ulang-Arpegia.md
+AUDIT_FIX_REPORT.md
+AUDIT_FIX_REPORT_V2.md
+audit-ulang/
