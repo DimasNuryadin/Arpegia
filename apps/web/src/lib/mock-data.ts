@@ -1,11 +1,11 @@
-import {
+import { DEFAULT_GUITAR_TUNING } from "../types";
+import type {
   AnalysisResponse,
   ArrangementRequest,
   ArrangementStyle,
   ArrangementVariation,
   ChordDiagram,
   ChordVoicingDetail,
-  DEFAULT_GUITAR_TUNING,
   DifficultyLevel,
   TabMeasure,
   TabNote,

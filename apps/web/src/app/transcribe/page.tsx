@@ -324,7 +324,11 @@ export default function TranscribePage() {
           <section aria-label="Audio Metadata Overview">
             <MetadataCard
               metadata={metadataWithTransposedKey}
-              chordsCount={analysisData.chords.length}
+              chordsCount={
+                (analysisData.chords || []).filter(
+                  (c) => c.chord && c.chord.toUpperCase() !== "N" && c.chord !== "—"
+                ).length
+              }
               averageConfidence={averageConfidence}
               isPlaying={isPlaying}
             />
@@ -388,9 +392,9 @@ export default function TranscribePage() {
                 )}
               </div>
 
-              {/* Automatic Capo Suggestion + Manual Capo */}
+              {/* Automatic Capo Recommendation + Active Capo Control */}
               <div className="flex flex-wrap items-center gap-1.5 bg-inset border border-border-subtle rounded-lg px-2 py-1 font-mono text-xs">
-                <span className="text-[11px] text-ink-muted">Capo</span>
+                <span className="text-[11px] text-ink-muted">Active Capo</span>
                 <button
                   type="button"
                   onClick={() => setCapoFret((c) => Math.max(0, c - 1))}
@@ -434,7 +438,11 @@ export default function TranscribePage() {
                   }`}
                 >
                   <Sparkles className="w-3 h-3 text-amber-500 flex-shrink-0" aria-hidden="true" />
-                  <span>{capoSuggestion.label}</span>
+                  <span>
+                    {isSuggestedCapoApplied
+                      ? `Applied · Recommended Capo ${capoSuggestion.capo}`
+                      : `Recommended: ${capoSuggestion.label}`}
+                  </span>
                 </button>
               </div>
 
@@ -562,13 +570,17 @@ export default function TranscribePage() {
               filename={analysisData.metadata.filename}
               activeTitle={activeTabTitle}
               activeArrangementId={activeArrangementId}
-              tablature={activeTablature}
+              tablature={
+                capoFret !== (activeTablature.capo || 0)
+                  ? { ...activeTablature, capo: capoFret }
+                  : activeTablature
+              }
               currentTime={currentTime}
               isMainPlayerPlaying={isPlaying}
               onSeekMainPlayer={handleSeekFromTab}
               onPauseMainPlayer={handlePauseMainPlayer}
               onUpdateTablature={handleUpdateTablature}
-              onExportFormat={handleExportFormat}
+              onExportFormat={(fmt) => handleExportFormat(fmt, capoFret)}
             />
           </section>
 

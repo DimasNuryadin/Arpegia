@@ -52,9 +52,9 @@ class KeyDetector:
         """
         if chromagram is None or chromagram.size == 0:
             return {
-                "key": "C Major",
-                "root": "C",
-                "mode": "Major",
+                "key": "Unknown",
+                "root": None,
+                "mode": None,
                 "confidence": 0.0,
                 "correlations": {},
             }
@@ -65,9 +65,9 @@ class KeyDetector:
         # If silence or flat zeros
         if np.all(chroma_vector == 0) or np.std(chroma_vector) == 0:
             return {
-                "key": "C Major",
-                "root": "C",
-                "mode": "Major",
+                "key": "Unknown",
+                "root": None,
+                "mode": None,
                 "confidence": 0.0,
                 "correlations": {},
             }

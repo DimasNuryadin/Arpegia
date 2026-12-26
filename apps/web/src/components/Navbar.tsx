@@ -276,7 +276,7 @@ export function Navbar({
                     <span className="text-[11px] font-mono text-ink-muted block truncate">
                       {mockMode
                         ? "Local high-fidelity simulation"
-                        : "Connected to localhost:8000"}
+                        : "Uses configured API / same-origin proxy"}
                     </span>
                   </div>
                 </div>

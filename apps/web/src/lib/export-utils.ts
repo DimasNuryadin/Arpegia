@@ -1,9 +1,5 @@
-import {
-  DEFAULT_GUITAR_TUNING,
-  ExportFormat,
-  SongMetadata,
-  TablatureData,
-} from "../types";
+import { DEFAULT_GUITAR_TUNING } from "../types";
+import type { ExportFormat, SongMetadata, TablatureData } from "../types";
 
 export interface ClientExportMetadata {
   jobId: string;

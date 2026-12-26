@@ -34,7 +34,7 @@ class AnalysisMetadata(BaseModel):
     filename: str = Field(..., description="Original audio file name")
     duration: float = Field(..., ge=0.0, description="Duration in seconds")
     key: str = Field(..., description="Detected musical key (e.g. 'G Major')")
-    bpm: Union[int, float] = Field(..., ge=1, description="Detected tempo in beats per minute")
+    bpm: Union[int, float] = Field(..., ge=0, description="Detected tempo in beats per minute (0 = not detected)")
     time_signature: str = Field(default="4/4", description="Musical time signature (e.g. '4/4')")
 
 

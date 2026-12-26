@@ -1018,18 +1018,23 @@ class ArrangementGenerator:
                     scaled_n["duration"] = float(bn.get("duration", 0.4)) * time_factor
                     base_notes_scaled.append(scaled_n)
 
-        # Ensure chord progression fallback
+        # Reject empty/silent sources instead of fabricating tonic chords and notes
         effective_chords: List[Dict[str, Any]] = []
         if chords:
             for c in chords:
-                if c.get("chord") and c.get("chord") != "N":
+                symbol = str(c.get("chord") or "").strip()
+                if symbol and symbol.upper() != "N" and symbol not in ("-", "—"):
                     effective_chords.append({
-                        "chord": c["chord"],
+                        "chord": symbol,
                         "start_time": float(c.get("start_time", 0.0)) * time_factor,
                         "end_time": float(c.get("end_time", raw_duration)) * time_factor,
                     })
+        if not effective_chords and not base_notes_scaled:
+            raise ValueError(
+                "Cannot generate arrangement: no valid pitched notes or playable chords detected."
+            )
         if not effective_chords:
-            tonic = key_str.split()[0] if key_str else "G"
+            tonic = key_str.split()[0] if key_str and key_str != "Unknown" else "N"
             effective_chords = [{"chord": tonic, "start_time": 0.0, "end_time": scaled_duration}]
 
         chords_used: List[str] = []

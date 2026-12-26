@@ -123,7 +123,7 @@ interface SidebarProps {
 export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const { mockMode, setMockMode, analysisData, handleLoadPreset } = useStudio();
+  const { mockMode, setMockMode, backendStatus, analysisData, handleLoadPreset } = useStudio();
   const collapsed = isCollapsed && !isMobileOpen;
 
   // Helper to determine active state
@@ -341,15 +341,33 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                 <Cpu
                   aria-hidden="true"
                   className={`w-3.5 h-3.5 flex-shrink-0 ${
-                    mockMode ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"
+                    mockMode || backendStatus === "mock"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : backendStatus === "online"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : backendStatus === "connecting"
+                          ? "text-sky-600 dark:text-sky-400"
+                          : "text-rose-600 dark:text-rose-400"
                   }`}
                 />
                 <div className="flex flex-col min-w-0 whitespace-nowrap">
                   <span className="text-[11px] font-semibold text-ink-primary truncate">
-                    {mockMode ? "Mock Engine" : "FastAPI Live"}
+                    {mockMode || backendStatus === "mock"
+                      ? "Mock Engine"
+                      : backendStatus === "online"
+                        ? "API Online"
+                        : backendStatus === "connecting"
+                          ? "Connecting..."
+                          : "API Offline"}
                   </span>
                   <span className="text-[9px] text-ink-muted truncate">
-                    {mockMode ? "Simulation" : "localhost:8000"}
+                    {mockMode || backendStatus === "mock"
+                      ? "Simulation"
+                      : backendStatus === "online"
+                        ? "Backend reachable"
+                        : backendStatus === "connecting"
+                          ? "Checking /health"
+                          : "Backend unreachable"}
                   </span>
                 </div>
               </div>

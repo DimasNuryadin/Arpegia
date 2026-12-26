@@ -555,33 +555,46 @@ def key_and_tempo_node(state: PipelineState) -> Dict[str, Any]:
         except Exception:
             chroma_y, chroma_sr = y, sr
 
-    # Run HPSS on audio to isolate harmonic content (for dual-band CQT) and percussive transients (for beat grid)
-    y_harm, y_perc = processor.separate_harmonic_percussive(y, sr, margin=(1.0, 5.0))
-    if state.get("is_separated") and chroma_y is not y:
-        y_harm_chroma, _ = processor.separate_harmonic_percussive(chroma_y, chroma_sr, margin=(1.0, 5.0))
+    # Guard against pure silence / near-zero audio energy so we never fabricate key/BPM
+    is_silent_audio = y is None or len(y) == 0 or float(np.max(np.abs(y))) < 1e-4
+
+    if is_silent_audio:
+        dual = processor.extract_dual_band_chroma(y, sr, y_full=y)
+        formatted_bpm = 0
+        key_str = "Unknown"
+        key_result = {"key": "Unknown", "root": None, "mode": None, "confidence": 0.0}
+        beat_times = []
+        downbeat_times = []
+        time_sig = "4/4"
+        harmonic_chroma = dual["harmonic_chroma"]
+        bass_chroma = dual["bass_chroma"]
+        key_detail = f"No pitched or rhythmic content detected ({duration}s silent audio)"
     else:
-        y_harm_chroma = y_harm
+        # Run HPSS on audio to isolate harmonic content (for dual-band CQT) and percussive transients (for beat grid)
+        y_harm, y_perc = processor.separate_harmonic_percussive(y, sr, margin=(1.0, 5.0))
+        if state.get("is_separated") and chroma_y is not y:
+            y_harm_chroma, _ = processor.separate_harmonic_percussive(chroma_y, chroma_sr, margin=(1.0, 5.0))
+        else:
+            y_harm_chroma = y_harm
 
-    bpm, beat_frames, beat_times = processor.detect_beats(y, sr, y_percussive=y_perc)
-    time_sig = processor.estimate_time_signature(y, sr)
-    downbeat_times = processor.detect_downbeats(
-        beat_times, y=y_perc, sr=sr, time_signature=time_sig
-    )
+        bpm, beat_frames, beat_times = processor.detect_beats(y, sr, y_percussive=y_perc)
+        time_sig = processor.estimate_time_signature(y, sr)
+        downbeat_times = processor.detect_downbeats(
+            beat_times, y=y_perc, sr=sr, time_signature=time_sig
+        )
 
-    # Extract dual-band CQT chromagram (Harmonic C3-B5 + Bass C1-B2) + RMS & spectral flatness
-    dual = processor.extract_dual_band_chroma(y_harm_chroma, chroma_sr, y_full=y)
-    harmonic_chroma = dual["harmonic_chroma"]
-    bass_chroma = dual["bass_chroma"]
+        # Extract dual-band CQT chromagram (Harmonic C3-B5 + Bass C1-B2) + RMS & spectral flatness
+        dual = processor.extract_dual_band_chroma(y_harm_chroma, chroma_sr, y_full=y)
+        harmonic_chroma = dual["harmonic_chroma"]
+        bass_chroma = dual["bass_chroma"]
 
-    key_detector = KeyDetector()
-    key_result = key_detector.detect_key_from_chroma(harmonic_chroma + 0.35 * bass_chroma)
+        key_detector = KeyDetector()
+        key_result = key_detector.detect_key_from_chroma(harmonic_chroma + 0.35 * bass_chroma)
 
-    # Format BPM cleanly as integer for consistent UI and API schema contract
-    formatted_bpm = max(1, int(round(bpm)))
-    key_str = key_result["key"]
-
-    # Milestone 4: 40%
-    key_detail = f"Detected {key_str} at {formatted_bpm} BPM ({duration}s)"
+        # Format BPM cleanly as integer for consistent UI and API schema contract
+        formatted_bpm = max(0, int(round(bpm))) if bpm and bpm > 0 else 0
+        key_str = key_result["key"]
+        key_detail = f"Detected {key_str} at {formatted_bpm} BPM ({duration}s)"
     safe_emit_progress(
         cb,
         stage="detecting_key_tempo",

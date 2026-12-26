@@ -825,6 +825,8 @@ export function TabReaderStudio({
         } catch {}
       }
     };
+    // Intentional mount-only AlphaTab initialization; theme updates run in a separate effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Dynamically update AlphaTab score colors when Dark/Light theme changes without reloading the score

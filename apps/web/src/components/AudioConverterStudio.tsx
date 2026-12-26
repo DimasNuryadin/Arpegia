@@ -17,10 +17,9 @@ import {
   Play,
   Pause,
 } from "lucide-react";
+import { resolveApiBaseUrl } from "../lib/api";
 
-const API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL?.trim() || "http://127.0.0.1:8000"
-).replace(/\/api\/v1\/analyze$/, "");
+const API_BASE = resolveApiBaseUrl();
 
 interface OutputFormatOption {
   id: string;
@@ -473,6 +472,7 @@ export function AudioConverterStudio() {
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl border border-white/[0.1] bg-zinc-950 flex items-center justify-center overflow-hidden shrink-0 cursor-pointer hover:border-amber-400/50 transition group relative"
                 >
                   {coverPreviewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={coverPreviewUrl}
                       alt="Album Cover"

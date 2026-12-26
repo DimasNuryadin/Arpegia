@@ -74,10 +74,12 @@ export const MetadataCard = React.memo(function MetadataCard({
             <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" aria-hidden="true" />
           </div>
           <div className="text-xl sm:text-2xl font-bold text-ink-primary font-mono tracking-tight truncate">
-            {metadata.key}
+            {metadata.key || "Unknown"}
           </div>
           <span className="inline-block mt-1.5 text-[11px] font-mono text-ink-muted">
-            Harmonic center
+            {!metadata.key || metadata.key === "Unknown"
+              ? "Not detected"
+              : "Harmonic center"}
           </span>
         </div>
 
@@ -100,24 +102,34 @@ export const MetadataCard = React.memo(function MetadataCard({
           </div>
           <div className="flex items-baseline gap-1.5 min-w-0">
             <span className="text-xl sm:text-2xl font-bold text-ink-primary font-mono tabular-nums tracking-tight truncate">
-              {metadata.bpm}
+              {metadata.bpm > 0 ? metadata.bpm : "—"}
             </span>
-            <span className="text-xs font-mono text-ink-muted">BPM</span>
+            {metadata.bpm > 0 && (
+              <span className="text-xs font-mono text-ink-muted">BPM</span>
+            )}
           </div>
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-mono text-ink-muted">
             <span
               className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                isPlaying
-                  ? "bg-emerald-500 animate-bpm-pulse"
-                  : "bg-zinc-400 dark:bg-zinc-600"
+                metadata.bpm <= 0
+                  ? "bg-zinc-400 dark:bg-zinc-600"
+                  : isPlaying
+                    ? "bg-emerald-500 animate-bpm-pulse"
+                    : "bg-zinc-400 dark:bg-zinc-600"
               }`}
               style={
-                isPlaying
+                isPlaying && metadata.bpm > 0
                   ? { animationDuration: `${beatIntervalMs}ms` }
                   : undefined
               }
             />
-            <span className="truncate">{isPlaying ? "Pulse active" : "Metronome ready"}</span>
+            <span className="truncate">
+              {metadata.bpm <= 0
+                ? "Not detected"
+                : isPlaying
+                  ? "Pulse active"
+                  : "Metronome ready"}
+            </span>
           </div>
         </div>
 

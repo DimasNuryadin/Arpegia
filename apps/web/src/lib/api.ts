@@ -1,10 +1,13 @@
 import {
+  CANONICAL_PIPELINE_STAGES,
+  DEFAULT_GUITAR_TUNING,
+} from "../types";
+import type {
   AnalysisMode,
   AnalysisResponse,
   ArrangementRequest,
   ArrangementVariation,
-  CANONICAL_PIPELINE_STAGES,
-  DEFAULT_GUITAR_TUNING,
+  BackendHealthResult,
   ExportFormat,
   JobProgressEvent,
   PipelineStage,
@@ -88,23 +91,114 @@ export interface LyricsTranslateResponse {
   lines: LyricsTranslatedLine[];
 }
 
+/**
+ * Resolve API base URL safely for local, LAN, HTTPS, and reverse-proxied deployments (e.g., ngrok).
+ * - If NEXT_PUBLIC_API_URL is explicitly configured and not a localhost URL on a remote origin, use it.
+ * - In the browser without an explicit remote URL, return "" (same-origin via Next.js rewrites).
+ * - Outside the browser (SSR/tests), use BACKEND_INTERNAL_URL or http://127.0.0.1:8000.
+ */
+export function resolveApiBaseUrl(options?: {
+  envApiUrl?: string;
+  envInternalUrl?: string;
+  windowHostname?: string;
+}): string {
+  const rawApi = (
+    options?.envApiUrl !== undefined
+      ? options.envApiUrl
+      : process.env.NEXT_PUBLIC_API_URL || ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  const hostname =
+    options?.windowHostname !== undefined
+      ? options.windowHostname
+      : typeof window !== "undefined"
+        ? window.location.hostname
+        : undefined;
+
+  const isLocalHost = (host?: string) =>
+    !host || host === "localhost" || host === "127.0.0.1" || host === "::1";
+
+  if (rawApi) {
+    const cleaned = rawApi.replace(/\/api\/v1\/analyze$/, "");
+    // Avoid calling visitor's own localhost when served from a remote domain (e.g. ngrok)
+    const pointsToLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(
+      cleaned
+    );
+    if (hostname && !isLocalHost(hostname) && pointsToLocalhost) {
+      return "";
+    }
+    return cleaned;
+  }
+
+  if (hostname !== undefined) {
+    return "";
+  }
+
+  return (
+    options?.envInternalUrl ||
+    process.env.BACKEND_INTERNAL_URL ||
+    "http://127.0.0.1:8000"
+  ).replace(/\/+$/, "");
+}
+
+/**
+ * Resolve WebSocket base URL, returning null when the browser is on a remote origin
+ * without an explicit WS URL so the client cleanly uses same-origin HTTP polling.
+ */
+export function resolveWsBaseUrl(
+  httpBaseUrl: string,
+  options?: { envWsUrl?: string; windowHostname?: string }
+): string | null {
+  const rawWs = (
+    options?.envWsUrl !== undefined
+      ? options.envWsUrl
+      : process.env.NEXT_PUBLIC_WS_URL || ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  const hostname =
+    options?.windowHostname !== undefined
+      ? options.windowHostname
+      : typeof window !== "undefined"
+        ? window.location.hostname
+        : undefined;
+
+  const isLocalHost = (host?: string) =>
+    !host || host === "localhost" || host === "127.0.0.1" || host === "::1";
+
+  if (rawWs) {
+    const pointsToLocalhost = /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(
+      rawWs
+    );
+    if (hostname && !isLocalHost(hostname) && pointsToLocalhost) {
+      return null;
+    }
+    return rawWs;
+  }
+
+  if (httpBaseUrl) {
+    return httpBaseUrl.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
+  }
+
+  // Same-origin relative mode: use WS only on localhost; remote HTTPS proxies use HTTP polling
+  if (hostname && isLocalHost(hostname)) {
+    return "ws://127.0.0.1:8000";
+  }
+  return null;
+}
+
 export class ArpegiaApiClient {
   private httpBaseUrl: string;
   private analyzeUrl: string;
-  private wsBaseUrl: string;
+  private wsBaseUrl: string | null;
 
   constructor() {
-    const rawApi = process.env.NEXT_PUBLIC_API_URL?.trim() || "http://localhost:8000";
-    const cleanApi = rawApi.replace(/\/+$/, "");
-    this.httpBaseUrl = cleanApi.replace(/\/api\/v1\/analyze$/, "");
+    this.httpBaseUrl = resolveApiBaseUrl();
     this.analyzeUrl = `${this.httpBaseUrl}/api/v1/analyze`;
-
-    const rawWs = process.env.NEXT_PUBLIC_WS_URL?.trim();
-    if (rawWs) {
-      this.wsBaseUrl = rawWs.replace(/\/+$/, "");
-    } else {
-      this.wsBaseUrl = this.httpBaseUrl.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
-    }
+    this.wsBaseUrl = resolveWsBaseUrl(this.httpBaseUrl);
   }
 
   getApiUrl(): string {
@@ -115,11 +209,68 @@ export class ArpegiaApiClient {
     return this.httpBaseUrl;
   }
 
-  getWsBaseUrl(): string {
+  getWsBaseUrl(): string | null {
     return this.wsBaseUrl;
   }
 
-  getWsUrl(jobId: string): string {
+  /**
+   * Actual backend health check against GET /health (same-origin proxy or configured API URL).
+   */
+  async checkHealth(signal?: AbortSignal): Promise<BackendHealthResult> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    signal?.addEventListener("abort", onExternalAbort, { once: true });
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 4500);
+
+    try {
+      const res = await fetch(`${this.httpBaseUrl}/health`, {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: "offline",
+          error: `HTTP ${res.status} ${res.statusText}`,
+        };
+      }
+      const data = await res.json().catch(() => null);
+      if (data && data.status === "ok") {
+        return {
+          ok: true,
+          status: "online",
+          service: data.service,
+          version: data.version,
+        };
+      }
+      return {
+        ok: false,
+        status: "offline",
+        error: "Invalid health payload",
+      };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        status: "offline",
+        error: timedOut
+          ? "Health check timed out"
+          : err instanceof Error
+            ? err.message
+            : "Backend unreachable",
+      };
+    } finally {
+      clearTimeout(timeoutId);
+      signal?.removeEventListener("abort", onExternalAbort);
+    }
+  }
+
+  getWsUrl(jobId: string): string | null {
+    if (!this.wsBaseUrl) return null;
     return `${this.wsBaseUrl}/ws/analyze/${encodeURIComponent(jobId)}`;
   }
 
@@ -571,8 +722,12 @@ export class ArpegiaApiClient {
         pollingIntervalId = setInterval(poll, pollInterval);
       };
 
-      // Attempt WebSocket transport first
+      // Attempt WebSocket transport only when an explicit or localhost WS base URL is available
       const wsUrl = this.getWsUrl(jobId);
+      if (!wsUrl) {
+        startHttpPolling();
+        return;
+      }
       try {
         if (typeof WebSocket !== "undefined") {
           ws = new WebSocket(wsUrl);
@@ -758,7 +913,7 @@ export class ArpegiaApiClient {
       return {
         analysis: optimisticAnalysis,
         persistedToBackend: false,
-        notice: `Applied tablature edit locally (Backend offline: ${msg}).`,
+        notice: `Offline fallback — edit saved locally only (NOT synced to backend: ${msg}).`,
       };
     }
   }
@@ -844,7 +999,7 @@ export class ArpegiaApiClient {
       return {
         variation: fallbackVariation,
         persistedToBackend: false,
-        notice: `Generated "${fallbackVariation.title}" locally (Backend offline: ${msg}).`,
+        notice: `Offline fallback — generated "${fallbackVariation.title}" locally (NOT AI backend processing: ${msg}).`,
       };
     }
   }
@@ -896,8 +1051,8 @@ export class ArpegiaApiClient {
         filename,
         fromBackend: false,
         notice: reason
-          ? `Exported ${spec.label} (${filename}) via client generator (${reason}).`
-          : `Exported ${spec.label} (${filename}) via Phase 3 Studio Exporter.`,
+          ? `Offline fallback — exported ${spec.label} (${filename}) locally (${reason}).`
+          : `Exported ${spec.label} (${filename}) via local Studio Exporter (Mock Mode).`,
       };
     };
 

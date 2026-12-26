@@ -435,14 +435,15 @@ def synthesize_tablature(
             )
         )
 
-    ascii_tab = render_ascii_tab(measures, active_tuning) if any(m.notes for m in measures) else ""
+    has_notes = any(m.notes for m in measures)
+    ascii_tab = render_ascii_tab(measures, active_tuning) if has_notes else ""
     return TablatureData(
         tuning=active_tuning,
         capo=capo,
         difficulty=difficulty,
         measures=measures,
         ascii_tab=ascii_tab,
-        source="practice_pattern",
+        source="practice_pattern" if has_notes else "none",
     )
 
 
@@ -1262,11 +1263,13 @@ class AnalyzerService:
                 details={"filename": original_filename, "mode": mode},
             )
 
+        raw_bpm = raw_meta.get("bpm", 0)
+        parsed_bpm = max(0, int(round(float(raw_bpm)))) if raw_bpm is not None else 0
         metadata = AnalysisMetadata(
             filename=original_filename,
             duration=duration,
-            key=str(raw_meta.get("key", "C Major")),
-            bpm=max(1, int(round(float(raw_meta.get("bpm", 120))))),
+            key=str(raw_meta.get("key") or "Unknown"),
+            bpm=parsed_bpm,
             time_signature=str(raw_meta.get("time_signature", "4/4")),
         )
 
@@ -1802,6 +1805,26 @@ class AnalyzerService:
                 },
             )
 
+        has_playable_chord = any(
+            (c.chord or "").strip()
+            and (c.chord or "").strip().upper() != "N"
+            and (c.chord or "").strip() not in ("-", "—")
+            for c in job.chords
+        )
+        has_pitched_notes = any(bool(m.notes) for m in job.tablature.measures)
+        if not has_playable_chord and not has_pitched_notes:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={
+                    "code": "NO_MUSICAL_CONTENT",
+                    "message": (
+                        "Cannot generate an arrangement for silent audio or an analysis "
+                        "with no detected chords or pitched notes."
+                    ),
+                    "details": {"job_id": job_id},
+                },
+            )
+
         variation: Optional[ArrangementVariation] = None
         try:
             _ensure_audio_engine_path()
@@ -1823,6 +1846,15 @@ class AnalyzerService:
                     else ArrangementVariation.model_validate(raw_var)
                 )
                 variation.tablature = self._normalize_tablature(variation.tablature)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={
+                    "code": "NO_MUSICAL_CONTENT",
+                    "message": str(exc),
+                    "details": {"job_id": job_id},
+                },
+            ) from exc
         except Exception as exc:
             logger.debug("Using internal deterministic arrangement generator (%s)", exc)
 

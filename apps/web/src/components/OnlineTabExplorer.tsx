@@ -6,25 +6,18 @@ import {
   X,
   FileMusic,
   Music,
-  Flame,
   Compass,
   Coffee,
-  Heart,
-  Gamepad2,
   Sparkles,
   Play,
   Globe,
   SlidersHorizontal,
   ChevronRight,
-  ExternalLink,
-  Check,
   Download,
-  Star,
 } from "lucide-react";
 import {
   OnlineTabItem,
   ONLINE_TAB_CATEGORIES,
-  ONLINE_TAB_DATABASE,
   searchOnlineTabs,
 } from "../lib/online-tabs";
 

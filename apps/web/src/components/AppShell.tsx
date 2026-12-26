@@ -80,6 +80,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     statusNotice,
     setStatusNotice,
     mockMode,
+    backendStatus,
+    backendHealthError,
+    checkBackendHealth,
     analysisData,
     setShowUploadZone,
     theme,
@@ -164,23 +167,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Live Backend Connection Indicator */}
-              <div
-                className={`flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 px-2 rounded-lg border text-[11px] font-mono ${
-                  mockMode
+              <button
+                type="button"
+                onClick={() => {
+                  if (!mockMode) void checkBackendHealth();
+                }}
+                data-testid="backend-status-badge"
+                data-status={mockMode ? "mock" : backendStatus}
+                className={`flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 px-2 rounded-lg border text-[11px] font-mono transition-colors ${
+                  mockMode || backendStatus === "mock"
                     ? "bg-amber-500/12 border-amber-600/25 dark:border-amber-500/25 text-amber-700 dark:text-amber-300"
-                    : "bg-emerald-500/12 border-emerald-600/25 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-300"
+                    : backendStatus === "online"
+                      ? "bg-emerald-500/12 border-emerald-600/25 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                      : backendStatus === "connecting"
+                        ? "bg-sky-500/12 border-sky-600/25 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 cursor-pointer"
+                        : "bg-rose-500/12 border-rose-600/30 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 cursor-pointer"
                 }`}
                 title={
-                  mockMode
+                  mockMode || backendStatus === "mock"
                     ? "Mock Simulation Engine Active"
-                    : "Live FastAPI Backend (localhost:8000)"
+                    : backendStatus === "online"
+                      ? "Backend API Online (click to re-check health)"
+                      : backendStatus === "connecting"
+                        ? "Checking backend API health..."
+                        : `Backend API Offline${backendHealthError ? `: ${backendHealthError}` : ""} (click to retry)`
                 }
               >
-                <Radio className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-pulse" aria-hidden="true" />
+                <Radio
+                  className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${
+                    backendStatus === "online" || backendStatus === "connecting"
+                      ? "animate-pulse"
+                      : ""
+                  }`}
+                  aria-hidden="true"
+                />
                 <span className="hidden sm:inline">
-                  {mockMode ? "Mock Mode" : "FastAPI Live"}
+                  {mockMode || backendStatus === "mock"
+                    ? "Mock Mode"
+                    : backendStatus === "online"
+                      ? "API Online"
+                      : backendStatus === "connecting"
+                        ? "Connecting..."
+                        : "API Offline"}
                 </span>
-              </div>
+              </button>
 
               {/* Theme Switcher Button (Dark / Light) */}
               <button

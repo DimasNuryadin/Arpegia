@@ -280,6 +280,16 @@ export interface ErrorEnvelope {
 
 export type TransportType = "websocket" | "polling" | "mock" | "sync";
 
+export type BackendHealthStatus = "online" | "offline" | "connecting" | "mock";
+
+export interface BackendHealthResult {
+  ok: boolean;
+  status: BackendHealthStatus;
+  service?: string;
+  version?: string;
+  error?: string;
+}
+
 export interface UploadProgressState {
   isUploading: boolean;
   progress: number; // 0 - 100

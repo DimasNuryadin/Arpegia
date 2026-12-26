@@ -15,6 +15,7 @@ import {
   AnalysisResponse,
   ArrangementRequest,
   ArrangementVariation,
+  BackendHealthStatus,
   ChordData,
   ExportFormat,
   TablatureData,
@@ -83,6 +84,9 @@ interface StudioContextType {
   // Engine Configuration & Theme
   mockMode: boolean;
   setMockMode: React.Dispatch<React.SetStateAction<boolean>>;
+  backendStatus: BackendHealthStatus;
+  backendHealthError: string | null;
+  checkBackendHealth: () => Promise<void>;
   theme: ThemeMode;
   setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
@@ -95,7 +99,7 @@ interface StudioContextType {
   handleSimulatePipeline: () => Promise<void>;
   handleUpdateTablature: (payload: TablatureUpdateRequest) => Promise<void>;
   handleGenerateArrangement: (request: ArrangementRequest) => Promise<void>;
-  handleExportFormat: (format: ExportFormat) => Promise<void>;
+  handleExportFormat: (format: ExportFormat, capoOverride?: number) => Promise<void>;
   handleReset: () => void;
   handleLoadPreset: (presetKey: string) => void;
   handleActiveChordChange: (chord: ChordData | null) => void;
@@ -123,7 +127,44 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [mockMode, setMockMode] = useState<boolean>(
     process.env.NEXT_PUBLIC_USE_MOCK === "true"
   );
+  const [backendStatus, setBackendStatus] = useState<BackendHealthStatus>(
+    process.env.NEXT_PUBLIC_USE_MOCK === "true" ? "mock" : "connecting"
+  );
+  const [backendHealthError, setBackendHealthError] = useState<string | null>(null);
   const { theme, setTheme, toggleTheme } = useTheme();
+
+  const checkBackendHealth = useCallback(async () => {
+    if (mockMode) {
+      setBackendStatus("mock");
+      setBackendHealthError(null);
+      return;
+    }
+    setBackendStatus("connecting");
+    const result = await api.checkHealth();
+    setBackendStatus(result.status);
+    setBackendHealthError(result.ok ? null : result.error || "Backend unreachable");
+  }, [mockMode]);
+
+  useEffect(() => {
+    if (mockMode) {
+      return;
+    }
+    let cancelled = false;
+    const runCheck = async () => {
+      const result = await api.checkHealth();
+      if (cancelled) return;
+      setBackendStatus(result.status);
+      setBackendHealthError(result.ok ? null : result.error || "Backend unreachable");
+    };
+    void runCheck();
+    const intervalId = setInterval(() => {
+      void runCheck();
+    }, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [mockMode]);
   const [analysisData, setAnalysisData] =
     useState<AnalysisResponse>(MOCK_ANALYSIS_RESPONSE);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -227,11 +268,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     analysisData.metadata.filename,
   ]);
 
-  // Calculate average AI confidence (0 when no chords, never a fabricated 0.92)
+  // Calculate average AI confidence over playable (non-"N") chords only
   const averageConfidence = useMemo(() => {
-    if (!analysisData.chords || analysisData.chords.length === 0) return 0;
-    const sum = analysisData.chords.reduce((acc, c) => acc + c.confidence, 0);
-    return sum / analysisData.chords.length;
+    const playable = (analysisData.chords || []).filter(
+      (c) => c.chord && c.chord.toUpperCase() !== "N" && c.chord !== "—"
+    );
+    if (playable.length === 0) return 0;
+    const sum = playable.reduce((acc, c) => acc + c.confidence, 0);
+    return sum / playable.length;
   }, [analysisData.chords]);
 
   // Handle file selection and analysis (POST /api/v1/analyze?async_mode=true&mode=fast_chords|full)
@@ -522,16 +566,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           ? { ...payload, arrangement_id: activeArrangementId }
           : payload;
 
+      const isLocalDemoJob =
+        baseAnalysis.tablature.source === "demo" ||
+        targetJobId.startsWith("job_sim_");
+
       analysisDataRef.current = updatedSnapshot;
       setAnalysisData(updatedSnapshot);
-      unsavedTabKeysRef.current[syncKey] = true;
-      setUnsavedTabKeys((prev) => ({ ...prev, [tabKey]: true }));
+      unsavedTabKeysRef.current[syncKey] = !isLocalDemoJob;
+      setUnsavedTabKeys((prev) => ({ ...prev, [tabKey]: !isLocalDemoJob }));
 
       const result = await api.updateTablature(
         targetJobId,
         scopedPayload,
         updatedSnapshot,
-        mockMode
+        mockMode || isLocalDemoJob
       );
 
       // Guard 1: Discard stale response if user switched songs/presets or reset
@@ -564,18 +612,35 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [mockMode, activeArrangementId]
   );
 
-  // Handle AI Arrangement Generation (guarded against stale responses across song switches)
+  // Handle AI Arrangement Generation (rejects silent/empty sources & handles local demo jobs explicitly)
   const handleGenerateArrangement = useCallback(
     async (request: ArrangementRequest) => {
       const baseAnalysis = analysisDataRef.current;
       const targetJobId = baseAnalysis.job_id;
       const targetEpoch = activeSessionEpochRef.current;
 
+      const hasPlayableChords = (baseAnalysis.chords || []).some(
+        (c) => c.chord && c.chord.toUpperCase() !== "N" && c.chord !== "—"
+      );
+      const hasPitchedNotes = (baseAnalysis.tablature?.measures || []).some(
+        (m) => m.notes && m.notes.length > 0
+      );
+      if (!hasPlayableChords && !hasPitchedNotes) {
+        const msg =
+          "Cannot generate an arrangement for silent audio or an analysis with no detected chords or pitched notes.";
+        setStatusNotice(msg);
+        throw new Error(msg);
+      }
+
+      const isLocalDemoJob =
+        baseAnalysis.tablature.source === "demo" ||
+        targetJobId.startsWith("job_sim_");
+
       const result = await api.generateArrangement(
         targetJobId,
         request,
         baseAnalysis,
-        mockMode
+        mockMode || isLocalDemoJob
       );
 
       if (
@@ -610,27 +675,42 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (result.variation.chords_used?.[0]) {
         setSelectedVoicingChord(result.variation.chords_used[0]);
       }
-      setStatusNotice(result.notice);
+      setStatusNotice(
+        isLocalDemoJob && !mockMode
+          ? `Demo mode — generated "${result.variation.title}" locally (not a backend analysis job).`
+          : result.notice
+      );
     },
     [mockMode]
   );
 
-  // Handle Multi-Format Export (uses visible editor copy if current tab has unsaved edits)
+  // Handle Multi-Format Export (syncs active capo override + uses visible editor copy when unsaved)
   const handleExportFormat = useCallback(
-    async (format: ExportFormat) => {
+    async (format: ExportFormat, capoOverride?: number) => {
       const tabKey = activeArrangementId || "__primary__";
       const hasUnsaved = Boolean(unsavedTabKeys[tabKey]);
+      const savedCapo = activeTablature.capo || 0;
+      const effectiveCapo =
+        typeof capoOverride === "number" ? capoOverride : savedCapo;
+      const capoDiffers = effectiveCapo !== savedCapo;
+      const tabForExport = capoDiffers
+        ? { ...activeTablature, capo: effectiveCapo }
+        : activeTablature;
+
       const result = await api.exportTablature({
         jobId: analysisData.job_id,
         format,
         arrangementId: activeArrangementId,
-        activeTablature,
+        activeTablature: tabForExport,
         analysis: analysisData,
         activeTitle:
           activeArrangement?.title || analysisData.metadata.filename,
-        activeStyle: activeArrangement?.style || activeTablature.source || "Original Transcription",
+        activeStyle:
+          activeArrangement?.style ||
+          activeTablature.source ||
+          "Original Transcription",
         mockMode,
-        skipBackend: hasUnsaved,
+        skipBackend: hasUnsaved || capoDiffers,
       });
       setStatusNotice(result.notice);
     },
@@ -742,6 +822,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setTabScoreSession,
     mockMode,
     setMockMode,
+    backendStatus: mockMode ? "mock" : backendStatus,
+    backendHealthError: mockMode ? null : backendHealthError,
+    checkBackendHealth,
     theme,
     setTheme,
     toggleTheme,
