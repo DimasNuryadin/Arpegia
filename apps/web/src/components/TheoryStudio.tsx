@@ -26,6 +26,8 @@ import { guitarSynth } from "../lib/synth";
 import { useLanguage } from "../context/LanguageContext";
 import { useStudio } from "../context/StudioContext";
 import { ScaleFretboard } from "./ScaleFretboard";
+import { CircleOfFifths } from "./CircleOfFifths";
+import { ChordProgressionLab } from "./ChordProgressionLab";
 import {
   GraduationCap,
   Play,
@@ -35,6 +37,9 @@ import {
   Lightbulb,
   ChevronDown,
   ChevronUp,
+  Compass,
+  ListMusic,
+  Music,
 } from "lucide-react";
 
 const CATEGORY_ORDER: Array<ScaleCategory | "all"> = [
@@ -48,6 +53,9 @@ const CATEGORY_ORDER: Array<ScaleCategory | "all"> = [
 export function TheoryStudio() {
   const { locale, t } = useLanguage();
   const { analysisData } = useStudio();
+
+  // Workspace tab: 'scales' | 'circle' | 'lab'
+  const [activeTab, setActiveTab] = useState<"scales" | "circle" | "lab">("scales");
 
   // Default: A Minor Pentatonic (most iconic guitar scale!)
   const [rootPc, setRootPc] = useState<number>(9);
@@ -227,6 +235,18 @@ export function TheoryStudio() {
     fn();
   };
 
+  const handleOpenScaleFromTool = useCallback(
+    (nextRootPc: number, nextScaleId: string) => {
+      stopPlayback();
+      setRootPc(nextRootPc);
+      setScaleId(nextScaleId);
+      setCategory("all");
+      setSelectedBoxId(1);
+      setActiveTab("scales");
+    },
+    [stopPlayback]
+  );
+
   const rootName = CHROMATIC_SHARP[rootPc];
   const scaleDisplayName = locale === "id" ? activeScale.nameId : activeScale.name;
   const moodText = locale === "id" ? activeScale.moodId : activeScale.moodEn;
@@ -235,6 +255,101 @@ export function TheoryStudio() {
 
   return (
     <div className="w-full space-y-4 sm:space-y-5 animate-in fade-in duration-200">
+      {/* Segmented Workspace Tab Bar (Mobile-Friendly 3 Tabs) */}
+      <div className="studio-card rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Music theory modules"
+          className="grid grid-cols-3 sm:inline-flex p-1 rounded-lg bg-inset border border-border-subtle w-full sm:w-auto gap-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "scales"}
+            onClick={() => {
+              stopPlayback();
+              setActiveTab("scales");
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0 ${
+              activeTab === "scales"
+                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                : "text-ink-secondary hover:text-ink-primary border border-transparent"
+            }`}
+          >
+            <Music
+              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                activeTab === "scales" ? "text-emerald-500" : "text-ink-muted"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">{t.theory.tabScales}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "circle"}
+            onClick={() => {
+              stopPlayback();
+              setActiveTab("circle");
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0 ${
+              activeTab === "circle"
+                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                : "text-ink-secondary hover:text-ink-primary border border-transparent"
+            }`}
+          >
+            <Compass
+              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                activeTab === "circle" ? "text-emerald-500" : "text-ink-muted"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">{t.theory.tabCircle}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "lab"}
+            onClick={() => {
+              stopPlayback();
+              setActiveTab("lab");
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0 ${
+              activeTab === "lab"
+                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                : "text-ink-secondary hover:text-ink-primary border border-transparent"
+            }`}
+          >
+            <ListMusic
+              className={`w-3.5 h-3.5 flex-shrink-0 ${
+                activeTab === "lab" ? "text-emerald-500" : "text-ink-muted"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">{t.theory.tabLab}</span>
+          </button>
+        </div>
+
+        <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-md bg-elevated border border-border-subtle text-[10px] font-mono text-ink-secondary">
+          {t.theory.badge}
+        </span>
+      </div>
+
+      {/* Tab 2: Circle of Fifths */}
+      {activeTab === "circle" && (
+        <CircleOfFifths onOpenScale={handleOpenScaleFromTool} />
+      )}
+
+      {/* Tab 3: Chord Formula & Progression Lab */}
+      {activeTab === "lab" && (
+        <ChordProgressionLab onOpenScale={handleOpenScaleFromTool} />
+      )}
+
+      {/* Tab 1: Scale & Mode Explorer */}
+      {activeTab === "scales" && (
+        <>
       {/* Header Intro Card */}
       <div className="studio-card rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
@@ -645,6 +760,8 @@ export function TheoryStudio() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
