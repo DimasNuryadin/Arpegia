@@ -28,6 +28,8 @@ import { useStudio } from "../context/StudioContext";
 import { ScaleFretboard } from "./ScaleFretboard";
 import { CircleOfFifths } from "./CircleOfFifths";
 import { ChordProgressionLab } from "./ChordProgressionLab";
+import { EarTrainingQuiz } from "./EarTrainingQuiz";
+import { TheoryCheatSheet } from "./TheoryCheatSheet";
 import {
   GraduationCap,
   Play,
@@ -40,6 +42,8 @@ import {
   Compass,
   ListMusic,
   Music,
+  Headphones,
+  BookOpen,
 } from "lucide-react";
 
 const CATEGORY_ORDER: Array<ScaleCategory | "all"> = [
@@ -54,8 +58,10 @@ export function TheoryStudio() {
   const { locale, t } = useLanguage();
   const { analysisData } = useStudio();
 
-  // Workspace tab: 'scales' | 'circle' | 'lab'
-  const [activeTab, setActiveTab] = useState<"scales" | "circle" | "lab">("scales");
+  // Workspace tab: 'scales' | 'circle' | 'lab' | 'ear' | 'cheat'
+  const [activeTab, setActiveTab] = useState<
+    "scales" | "circle" | "lab" | "ear" | "cheat"
+  >("scales");
 
   // Default: A Minor Pentatonic (most iconic guitar scale!)
   const [rootPc, setRootPc] = useState<number>(9);
@@ -255,84 +261,52 @@ export function TheoryStudio() {
 
   return (
     <div className="w-full space-y-4 sm:space-y-5 animate-in fade-in duration-200">
-      {/* Segmented Workspace Tab Bar (Mobile-Friendly 3 Tabs) */}
+      {/* Segmented Workspace Tab Bar (Scrollable smoothly on phones for all 5 tabs) */}
       <div className="studio-card rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
           aria-label="Music theory modules"
-          className="grid grid-cols-3 sm:inline-flex p-1 rounded-lg bg-inset border border-border-subtle w-full sm:w-auto gap-1"
+          className="flex items-center overflow-x-auto no-scrollbar p-1 rounded-lg bg-inset border border-border-subtle w-full xl:w-auto gap-1"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "scales"}
-            onClick={() => {
-              stopPlayback();
-              setActiveTab("scales");
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0 ${
-              activeTab === "scales"
-                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
-                : "text-ink-secondary hover:text-ink-primary border border-transparent"
-            }`}
-          >
-            <Music
-              className={`w-3.5 h-3.5 flex-shrink-0 ${
-                activeTab === "scales" ? "text-emerald-500" : "text-ink-muted"
-              }`}
-              aria-hidden="true"
-            />
-            <span className="truncate">{t.theory.tabScales}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "circle"}
-            onClick={() => {
-              stopPlayback();
-              setActiveTab("circle");
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0 ${
-              activeTab === "circle"
-                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
-                : "text-ink-secondary hover:text-ink-primary border border-transparent"
-            }`}
-          >
-            <Compass
-              className={`w-3.5 h-3.5 flex-shrink-0 ${
-                activeTab === "circle" ? "text-emerald-500" : "text-ink-muted"
-              }`}
-              aria-hidden="true"
-            />
-            <span className="truncate">{t.theory.tabCircle}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "lab"}
-            onClick={() => {
-              stopPlayback();
-              setActiveTab("lab");
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-colors cursor-pointer min-w-0 ${
-              activeTab === "lab"
-                ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
-                : "text-ink-secondary hover:text-ink-primary border border-transparent"
-            }`}
-          >
-            <ListMusic
-              className={`w-3.5 h-3.5 flex-shrink-0 ${
-                activeTab === "lab" ? "text-emerald-500" : "text-ink-muted"
-              }`}
-              aria-hidden="true"
-            />
-            <span className="truncate">{t.theory.tabLab}</span>
-          </button>
+          {(
+            [
+              { id: "scales", label: t.theory.tabScales, Icon: Music },
+              { id: "circle", label: t.theory.tabCircle, Icon: Compass },
+              { id: "lab", label: t.theory.tabLab, Icon: ListMusic },
+              { id: "ear", label: t.theory.tabEar, Icon: Headphones },
+              { id: "cheat", label: t.theory.tabCheat, Icon: BookOpen },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  stopPlayback();
+                  setActiveTab(id);
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors cursor-pointer ${
+                  active
+                    ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
+                    : "text-ink-secondary hover:text-ink-primary border border-transparent"
+                }`}
+              >
+                <Icon
+                  className={`w-3.5 h-3.5 flex-shrink-0 ${
+                    active ? "text-emerald-500" : "text-ink-muted"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-md bg-elevated border border-border-subtle text-[10px] font-mono text-ink-secondary">
+        <span className="hidden xl:inline-flex items-center px-2.5 py-1 rounded-md bg-elevated border border-border-subtle text-[10px] font-mono text-ink-secondary">
           {t.theory.badge}
         </span>
       </div>
@@ -346,6 +320,12 @@ export function TheoryStudio() {
       {activeTab === "lab" && (
         <ChordProgressionLab onOpenScale={handleOpenScaleFromTool} />
       )}
+
+      {/* Tab 4: Ear Training Quiz */}
+      {activeTab === "ear" && <EarTrainingQuiz />}
+
+      {/* Tab 5: CAGED System & Cheat Sheet */}
+      {activeTab === "cheat" && <TheoryCheatSheet />}
 
       {/* Tab 1: Scale & Mode Explorer */}
       {activeTab === "scales" && (
