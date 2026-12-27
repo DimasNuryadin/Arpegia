@@ -5,9 +5,12 @@ import { LiveMicManager } from "../lib/live-mic";
 import { GuitarTuner } from "./GuitarTuner";
 import { LiveChordDetector } from "./LiveChordDetector";
 import { LiveMicSimulator } from "./LiveMicSimulator";
-import { CANONICAL_TUNING_PRESETS } from "../lib/tuner-dsp";
-import { api } from "../lib/api";
-import type { TuningPreset, TuningPresetId } from "../types";
+import {
+  DEFAULT_CATALOG_ITEM,
+  buildTuningPreset,
+  type TunerCatalogItem,
+} from "../lib/tuner-presets";
+import { useLanguage } from "../context/LanguageContext";
 import { Mic, MicOff, Crosshair, Music2, AlertCircle, X } from "lucide-react";
 
 interface LiveMicStudioProps {
@@ -15,6 +18,7 @@ interface LiveMicStudioProps {
 }
 
 export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
+  const { t } = useLanguage();
   // Sub-Tab Switcher State: 'tuner' | 'chord'
   const [activeSubTab, setActiveSubTab] = useState<"tuner" | "chord">("tuner");
 
@@ -26,35 +30,21 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
   const [micSampleRate, setMicSampleRate] = useState<number>(44100);
   const [micError, setMicError] = useState<string | null>(null);
 
-  // Synchronized Tuning Presets & Active Preset across GuitarTuner, LiveMicSimulator & LiveChordDetector
-  const [presets, setPresets] = useState<TuningPreset[]>(
-    CANONICAL_TUNING_PRESETS
-  );
-  const [activePresetId, setActivePresetId] =
-    useState<TuningPresetId>("standard");
+  // Shared Tuning Catalog, Transpose Offset (-6..+2 st), and Concert Pitch (A4 Hz)
+  const [selectedCatalogItem, setSelectedCatalogItem] =
+    useState<TunerCatalogItem>(DEFAULT_CATALOG_ITEM);
+  const [semitoneOffset, setSemitoneOffset] = useState<number>(0);
+  const [referenceA4Hz, setReferenceA4Hz] = useState<number>(440);
 
   const activePreset = useMemo(() => {
-    return (
-      presets.find((p) => p.id === activePresetId) ||
-      presets[0] ||
-      CANONICAL_TUNING_PRESETS[0]
-    );
-  }, [presets, activePresetId]);
-
-  useEffect(() => {
-    let isMounted = true;
-    api.getTuningPresets(440.0).then((data) => {
-      if (isMounted && data && data.length > 0) {
-        setPresets(data);
-      }
+    return buildTuningPreset(selectedCatalogItem, {
+      semitoneOffset,
+      referenceA4Hz,
     });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  }, [selectedCatalogItem, semitoneOffset, referenceA4Hz]);
 
-  const handleSelectPreset = useCallback((preset: TuningPreset) => {
-    setActivePresetId(preset.id);
+  const handleSelectCatalogItem = useCallback((item: TunerCatalogItem) => {
+    setSelectedCatalogItem(item);
   }, []);
 
   // Simulated events for demo testing without mic
@@ -89,8 +79,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
       } else {
         setIsMicActive(false);
         setMicError(
-          res.error ||
-            "Microphone unavailable. Use the test signal bar below to verify tuning."
+          res.error || t.tuner.micFallback
         );
       }
     }
@@ -113,9 +102,8 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
 
   return (
     <div className="w-full space-y-4">
-      {/* Workspace Header: Sub-Tab Switcher & Microphone Status */}
-      <div className="studio-card rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* 2-Tab Segmented Switcher */}
+      {/* Compact Workspace Header: Sub-Tab Switcher (Mic control lives inside GuitarTuner on tuner tab) */}
+      <div className="studio-card rounded-xl p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div
           role="tablist"
           aria-label="Live studio tools"
@@ -126,7 +114,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
             role="tab"
             aria-selected={activeSubTab === "tuner"}
             onClick={() => setActiveSubTab("tuner")}
-            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 min-w-0 ${
+            className={`flex items-center justify-center gap-1.5 min-h-[36px] px-3 sm:px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 min-w-0 ${
               activeSubTab === "tuner"
                 ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
                 : "text-ink-secondary hover:text-ink-primary border border-transparent"
@@ -140,7 +128,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
               }`}
               aria-hidden="true"
             />
-            <span className="truncate">Chromatic Tuner</span>
+            <span className="truncate">{t.tuner.tabTuner}</span>
           </button>
 
           <button
@@ -148,7 +136,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
             role="tab"
             aria-selected={activeSubTab === "chord"}
             onClick={() => setActiveSubTab("chord")}
-            className={`flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 sm:px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 min-w-0 ${
+            className={`flex items-center justify-center gap-1.5 min-h-[36px] px-3 sm:px-4 py-1.5 rounded-md text-xs font-medium transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 min-w-0 ${
               activeSubTab === "chord"
                 ? "bg-surface text-ink-primary border border-border-strong shadow-xs font-semibold"
                 : "text-ink-secondary hover:text-ink-primary border border-transparent"
@@ -162,12 +150,12 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
               }`}
               aria-hidden="true"
             />
-            <span className="truncate">Live Chord Detector</span>
+            <span className="truncate">{t.tuner.tabChord}</span>
           </button>
         </div>
 
-        {/* Global Live Mic Controls & Indicator */}
-        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 w-full sm:w-auto">
+        {/* Live Mic Status Summary (shows standalone Mic button when on Chord tab) */}
+        <div className="flex items-center justify-between sm:justify-end gap-3 px-1">
           <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
             {isMicActive ? (
               <span className="relative flex h-2 w-2">
@@ -179,32 +167,34 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
             )}
             <span className="tabular-nums">
               {isMicActive
-                ? `Mic Active · ${(micSampleRate / 1000).toFixed(1)} kHz`
-                : "Mic Standby"}
+                ? `${t.tuner.micActive} · ${(micSampleRate / 1000).toFixed(1)} kHz`
+                : t.tuner.micStandby}
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleMic}
-            className={`inline-flex items-center justify-center gap-2 min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-              isMicActive
-                ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/20"
-                : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
-            }`}
-          >
-            {isMicActive ? (
-              <>
-                <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Mute Mic</span>
-              </>
-            ) : (
-              <>
-                <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Enable Mic</span>
-              </>
-            )}
-          </button>
+          {activeSubTab === "chord" && (
+            <button
+              type="button"
+              onClick={handleToggleMic}
+              className={`inline-flex items-center justify-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                isMicActive
+                  ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/20"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
+              }`}
+            >
+              {isMicActive ? (
+                <>
+                  <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.tuner.muteMic}</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.tuner.enableMic}</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -220,7 +210,7 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
               aria-hidden="true"
             />
             <span>
-              <strong className="font-semibold">Microphone Notice:</strong>{" "}
+              <strong className="font-semibold">{t.tuner.micNotice}</strong>{" "}
               {micError}
             </span>
           </div>
@@ -235,25 +225,22 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
         </div>
       )}
 
-      {/* Built-in Test Signal Simulator Bar */}
-      <LiveMicSimulator
-        mode={activeSubTab}
-        activePreset={activePreset}
-        onSimulatePitch={handleSimulatePitch}
-        onSimulateChord={handleSimulateChord}
-      />
-
       {/* Sub-Tab 1: Guitar Tuner */}
       {activeSubTab === "tuner" && (
         <section aria-label="Interactive Guitar Tuner Workspace">
           <GuitarTuner
             micManager={micManager}
             isMicActive={isMicActive}
+            micSampleRate={micSampleRate}
             onToggleMic={handleToggleMic}
             simulatedPitch={simulatedPitch}
-            presets={presets}
+            selectedCatalogItem={selectedCatalogItem}
+            onSelectCatalogItem={handleSelectCatalogItem}
+            semitoneOffset={semitoneOffset}
+            onChangeSemitoneOffset={setSemitoneOffset}
+            referenceA4Hz={referenceA4Hz}
+            onChangeReferenceA4Hz={setReferenceA4Hz}
             activePreset={activePreset}
-            onSelectPreset={handleSelectPreset}
           />
         </section>
       )}
@@ -271,6 +258,14 @@ export function LiveMicStudio({ mockMode }: LiveMicStudioProps) {
           />
         </section>
       )}
+
+      {/* Built-in Test Signal Simulator Bar (preserved!) */}
+      <LiveMicSimulator
+        mode={activeSubTab}
+        activePreset={activePreset}
+        onSimulatePitch={handleSimulatePitch}
+        onSimulateChord={handleSimulateChord}
+      />
     </div>
   );
 }

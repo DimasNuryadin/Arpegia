@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { useStudio } from "../context/StudioContext";
+import { useLanguage } from "../context/LanguageContext";
 import {
   Menu,
   X,
@@ -20,58 +21,8 @@ import {
   Moon,
   FileText,
   Disc3,
+  Globe,
 } from "lucide-react";
-
-const ROUTE_META: Record<
-  string,
-  { title: string; category: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  "/": {
-    title: "AI Transcribe & Chord Recognition",
-    category: "Studio Engine",
-    icon: FileAudio,
-  },
-  "/transcribe": {
-    title: "AI Transcribe & Chord Recognition",
-    category: "Studio Engine",
-    icon: FileAudio,
-  },
-  "/splitter": {
-    title: "AI Stem Splitter (Meta HTDemucs 6s)",
-    category: "Studio Engine",
-    icon: Sliders,
-  },
-  "/tab-score": {
-    title: "Tab & Score Studio (AlphaTab + GPX)",
-    category: "Studio Engine",
-    icon: Music2,
-  },
-  "/tuner": {
-    title: "Live Guitar Tuner & Mic Recognition",
-    category: "Studio Engine",
-    icon: Mic,
-  },
-  "/arrangements": {
-    title: "Fingerstyle Arrangement Studio",
-    category: "Arrange & Explore",
-    icon: Layers,
-  },
-  "/chords": {
-    title: "Chord Voicings & Fretboard Intelligence",
-    category: "Arrange & Explore",
-    icon: BookOpen,
-  },
-  "/lyrics-chords": {
-    title: "Lyrics & Guitar Chords",
-    category: "Arrange & Explore",
-    icon: FileText,
-  },
-  "/converter": {
-    title: "Audio Converter & Tag Editor",
-    category: "Arrange & Explore",
-    icon: Disc3,
-  },
-};
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -89,10 +40,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     toggleTheme,
   } = useStudio();
 
+  const { locale, toggleLocale, t } = useLanguage();
+
+  const routeMetaMap: Record<
+    string,
+    { title: string; category: string; icon: React.ComponentType<{ className?: string }> }
+  > = {
+    "/": {
+      title: t.routes.transcribe,
+      category: t.routes.studioCategory,
+      icon: FileAudio,
+    },
+    "/transcribe": {
+      title: t.routes.transcribe,
+      category: t.routes.studioCategory,
+      icon: FileAudio,
+    },
+    "/splitter": {
+      title: t.routes.splitter,
+      category: t.routes.studioCategory,
+      icon: Sliders,
+    },
+    "/tab-score": {
+      title: t.routes.tabScore,
+      category: t.routes.studioCategory,
+      icon: Music2,
+    },
+    "/tuner": {
+      title: t.routes.tuner,
+      category: t.routes.studioCategory,
+      icon: Mic,
+    },
+    "/arrangements": {
+      title: t.routes.arrangements,
+      category: t.routes.arrangeCategory,
+      icon: Layers,
+    },
+    "/chords": {
+      title: t.routes.chords,
+      category: t.routes.arrangeCategory,
+      icon: BookOpen,
+    },
+    "/lyrics-chords": {
+      title: t.routes.lyricsChords,
+      category: t.routes.arrangeCategory,
+      icon: FileText,
+    },
+    "/converter": {
+      title: t.routes.converter,
+      category: t.routes.arrangeCategory,
+      icon: Disc3,
+    },
+  };
+
   const currentRouteMeta =
-    ROUTE_META[pathname] || {
-      title: "Arpegia Guitar Platform",
-      category: "Studio",
+    routeMetaMap[pathname] || {
+      title: t.routes.defaultTitle,
+      category: t.routes.defaultCategory,
       icon: Sparkles,
     };
   const RouteIcon = currentRouteMeta.icon;
@@ -118,7 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setMobileMenuOpen((prev) => !prev)}
                 aria-expanded={mobileMenuOpen}
                 className="md:hidden flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-ink-secondary hover:text-ink-primary active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                aria-label="Toggle navigation menu"
+                aria-label={t.header.toggleMenu}
               >
                 {mobileMenuOpen ? <X className="w-4 h-4" aria-hidden="true" /> : <Menu className="w-4 h-4" aria-hidden="true" />}
               </button>
@@ -145,7 +149,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {analysisData?.metadata?.filename && (
                 <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border-subtle bg-inset text-xs font-mono text-ink-secondary">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-ink-muted text-[11px]">Track:</span>
+                  <span className="text-ink-muted text-[11px]">{t.header.trackLabel}</span>
                   <span className="text-ink-primary font-medium max-w-[140px] truncate" title={analysisData.metadata.filename}>
                     {analysisData.metadata.filename}
                   </span>
@@ -157,12 +161,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setShowUploadZone(true)}
-                  aria-label="Upload new audio"
-                  title="Upload new audio"
+                  aria-label={t.header.uploadNewAudio}
+                  title={t.header.uploadNewAudio}
                   className="inline-flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 rounded-lg border border-emerald-600/25 dark:border-emerald-500/30 bg-emerald-500/12 hover:bg-emerald-500/20 px-2 sm:px-2.5 text-xs font-mono font-medium text-emerald-700 dark:text-emerald-300 active:scale-95 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
                 >
                   <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3" aria-hidden="true" />
-                  <span className="hidden sm:inline">New Audio</span>
+                  <span className="hidden sm:inline">{t.header.newAudio}</span>
                 </button>
               )}
 
@@ -185,12 +189,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
                 title={
                   mockMode || backendStatus === "mock"
-                    ? "Mock Simulation Engine Active"
+                    ? t.header.mockEngineActive
                     : backendStatus === "online"
-                      ? "Backend API Online (click to re-check health)"
+                      ? t.header.backendOnlineTitle
                       : backendStatus === "connecting"
-                        ? "Checking backend API health..."
-                        : `Backend API Offline${backendHealthError ? `: ${backendHealthError}` : ""} (click to retry)`
+                        ? t.header.backendCheckingTitle
+                        : `${t.header.backendOfflineTitle}${backendHealthError ? `: ${backendHealthError}` : ""} ${t.header.clickToRetry}`
                 }
               >
                 <Radio
@@ -203,33 +207,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 />
                 <span className="hidden sm:inline">
                   {mockMode || backendStatus === "mock"
-                    ? "Mock Mode"
+                    ? t.header.mockMode
                     : backendStatus === "online"
-                      ? "API Online"
+                      ? t.header.apiOnline
                       : backendStatus === "connecting"
-                        ? "Connecting..."
-                        : "API Offline"}
+                        ? t.header.connecting
+                        : t.header.apiOffline}
                 </span>
+              </button>
+
+              {/* Language Switcher Button (EN / ID) */}
+              <button
+                type="button"
+                onClick={toggleLocale}
+                aria-label={t.header.switchLanguage}
+                title={t.header.switchLanguage}
+                data-testid="lang-toggle"
+                className="inline-flex items-center justify-center gap-1 h-9 min-w-[36px] sm:h-8 px-2 sm:px-2.5 rounded-lg bg-elevated hover:bg-inset border border-border-subtle hover:border-border-strong text-xs font-mono font-semibold text-ink-primary transition-colors active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+              >
+                <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <span className="uppercase">{locale}</span>
               </button>
 
               {/* Theme Switcher Button (Dark / Light) */}
               <button
                 type="button"
                 onClick={toggleTheme}
-                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-                title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+                aria-label={theme === "dark" ? t.header.switchToLight : t.header.switchToDark}
+                title={theme === "dark" ? t.header.switchToLight : t.header.switchToDark}
                 data-testid="theme-toggle"
                 className="inline-flex items-center justify-center gap-1.5 h-9 min-w-[36px] sm:h-8 sm:px-2.5 px-2 rounded-lg bg-elevated hover:bg-inset border border-border-subtle hover:border-border-strong text-xs font-medium text-ink-primary transition-colors active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
               >
                 {theme === "dark" ? (
                   <>
                     <Sun className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-400" aria-hidden="true" />
-                    <span className="hidden sm:inline text-ink-secondary">Light</span>
+                    <span className="hidden sm:inline text-ink-secondary">{t.header.light}</span>
                   </>
                 ) : (
                   <>
                     <Moon className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-700" aria-hidden="true" />
-                    <span className="hidden sm:inline text-ink-secondary">Dark</span>
+                    <span className="hidden sm:inline text-ink-secondary">{t.header.dark}</span>
                   </>
                 )}
               </button>
@@ -247,7 +264,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              aria-label="Dismiss notification"
+              aria-label={t.header.dismissNotice}
               className="text-emerald-700 dark:text-emerald-300 hover:text-ink-primary cursor-pointer px-1.5 py-0.5 text-xs font-bold leading-none rounded hover:bg-emerald-500/15 flex-shrink-0"
             >
               ✕

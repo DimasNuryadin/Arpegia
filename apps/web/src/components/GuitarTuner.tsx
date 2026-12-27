@@ -3,35 +3,51 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import type {
   TuningPreset,
-  TuningPresetId,
   TunerPitchResult,
   TuningStringTarget,
 } from "../types";
 import {
-  CANONICAL_TUNING_PRESETS,
   detectPitchAutocorrelation,
   evaluatePitch,
   playReferenceTone,
 } from "../lib/tuner-dsp";
+import {
+  DEFAULT_CATALOG_ITEM,
+  REFERENCE_A4_OPTIONS,
+  buildTuningPreset,
+  evaluateChromaticPitch,
+  formatOrdinalString,
+  getPresetFrequencyBounds,
+  type TunerCatalogItem,
+} from "../lib/tuner-presets";
 import { LiveMicManager } from "../lib/live-mic";
-import { api } from "../lib/api";
+import { useLanguage } from "../context/LanguageContext";
+import { TuningPicker } from "./TuningPicker";
+import { TunerHeadstock } from "./TunerHeadstock";
+import { TunerWaveform } from "./TunerWaveform";
 import {
   Volume2,
   Mic,
   MicOff,
   CheckCircle2,
+  Lock,
   ArrowLeft,
   ArrowRight,
   RotateCcw,
-  Sliders,
 } from "lucide-react";
 
 interface GuitarTunerProps {
   micManager: LiveMicManager;
   isMicActive: boolean;
+  micSampleRate?: number;
   onToggleMic: () => void;
   simulatedPitch?: { freq: number; label: string; seq: number } | null;
-  presets?: TuningPreset[];
+  selectedCatalogItem?: TunerCatalogItem;
+  onSelectCatalogItem?: (item: TunerCatalogItem) => void;
+  semitoneOffset?: number;
+  onChangeSemitoneOffset?: (offset: number) => void;
+  referenceA4Hz?: number;
+  onChangeReferenceA4Hz?: (hz: number) => void;
   activePreset?: TuningPreset;
   onSelectPreset?: (preset: TuningPreset) => void;
 }
@@ -43,6 +59,59 @@ const AUTO_MATCH_MAX_CENTS = 650;
 const ATTACK_BLANK_MS = 45;
 const EMA_TIME_CONSTANT_SEC = 0.08;
 const SILENCE_HOLD_MS = 850;
+
+// Precision Dual-Ring Gauge geometry matching studio reference:
+// -50..+50 cents mapped across a wide 224° sweep (-112° to +112°, 0° = straight UP)
+const GAUGE_CX = 240;
+const GAUGE_CY = 186;
+const GAUGE_R_OUTER = 148;
+const GAUGE_R_INNER = 96;
+const GAUGE_LABEL_R = 171;
+const GAUGE_MAX_DEG = 112;
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad),
+  };
+}
+
+function describeArc(
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const start = polarToCartesian(cx, cy, r, startDeg);
+  const end = polarToCartesian(cx, cy, r, endDeg);
+  const largeArc = Math.abs(endDeg - startDeg) <= 180 ? "0" : "1";
+  const sweep = endDeg >= startDeg ? "1" : "0";
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} ${sweep} ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+function describeAnnularSector(
+  cx: number,
+  cy: number,
+  rInner: number,
+  rOuter: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const outerStart = polarToCartesian(cx, cy, rOuter, startDeg);
+  const outerEnd = polarToCartesian(cx, cy, rOuter, endDeg);
+  const innerEnd = polarToCartesian(cx, cy, rInner, endDeg);
+  const innerStart = polarToCartesian(cx, cy, rInner, startDeg);
+  const largeArc = Math.abs(endDeg - startDeg) <= 180 ? "0" : "1";
+  return [
+    `M ${outerStart.x.toFixed(2)} ${outerStart.y.toFixed(2)}`,
+    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${outerEnd.x.toFixed(2)} ${outerEnd.y.toFixed(2)}`,
+    `L ${innerEnd.x.toFixed(2)} ${innerEnd.y.toFixed(2)}`,
+    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${innerStart.x.toFixed(2)} ${innerStart.y.toFixed(2)}`,
+    "Z",
+  ].join(" ");
+}
 
 function computeMedian(values: number[]): number {
   if (values.length === 0) return 0;
@@ -73,31 +142,51 @@ function findClosestStringTarget(
 export function GuitarTuner({
   micManager,
   isMicActive,
+  micSampleRate = 44100,
   onToggleMic,
   simulatedPitch,
-  presets: controlledPresets,
+  selectedCatalogItem: controlledItem,
+  onSelectCatalogItem,
+  semitoneOffset: controlledOffset,
+  onChangeSemitoneOffset,
+  referenceA4Hz: controlledA4,
+  onChangeReferenceA4Hz,
   activePreset: controlledActivePreset,
   onSelectPreset,
 }: GuitarTunerProps) {
-  // Tuning Presets (controlled by LiveMicStudio when provided, else self-managed)
-  const [internalPresets, setInternalPresets] = useState<TuningPreset[]>(
-    CANONICAL_TUNING_PRESETS
-  );
-  const [internalPresetId, setInternalPresetId] =
-    useState<TuningPresetId>("standard");
+  // Uncontrolled fallbacks if rendered standalone
+  const { t } = useLanguage();
+  const [internalItem, setInternalItem] =
+    useState<TunerCatalogItem>(DEFAULT_CATALOG_ITEM);
+  const [internalOffset, setInternalOffset] = useState<number>(0);
+  const [internalA4, setInternalA4] = useState<number>(440);
+
+  const selectedItem = controlledItem ?? internalItem;
+  const semitoneOffset = controlledOffset ?? internalOffset;
+  const referenceA4Hz = controlledA4 ?? internalA4;
+
+  const activePreset = useMemo(() => {
+    if (controlledActivePreset) return controlledActivePreset;
+    return buildTuningPreset(selectedItem, {
+      semitoneOffset,
+      referenceA4Hz,
+    });
+  }, [controlledActivePreset, selectedItem, semitoneOffset, referenceA4Hz]);
+
   const [autoDetectString, setAutoDetectString] = useState<boolean>(true);
   const [lockedStringNumber, setLockedStringNumber] = useState<number | null>(
     null
   );
+  const [chromaticMode, setChromaticMode] = useState<boolean>(false);
 
-  // Unified Pitch Evaluation Result (single source of truth for needle, cents, note, Hz & status)
+  // Unified Pitch Evaluation Result
   const [pitchResult, setPitchResult] = useState<TunerPitchResult | null>(null);
   const [isSilent, setIsSilent] = useState<boolean>(true);
   const [activePluckingString, setActivePluckingString] = useState<
     number | null
   >(null);
 
-  // Real-time DSP Stabilization Refs (zero React re-render overhead inside RAF)
+  // Real-time DSP Stabilization Refs
   const rafRef = useRef<number | null>(null);
   const pluckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasSimulatedPitchRef = useRef<boolean>(false);
@@ -123,20 +212,6 @@ export function GuitarTuner({
     freqs: [],
   });
 
-  const presets =
-    controlledPresets && controlledPresets.length > 0
-      ? controlledPresets
-      : internalPresets;
-
-  const activePreset = useMemo(() => {
-    if (controlledActivePreset) return controlledActivePreset;
-    return (
-      presets.find((p) => p.id === internalPresetId) ||
-      presets[0] ||
-      CANONICAL_TUNING_PRESETS[0]
-    );
-  }, [controlledActivePreset, presets, internalPresetId]);
-
   const resetTrackingState = useCallback(() => {
     medianWindowRef.current = [];
     smoothedFreqRef.current = null;
@@ -147,26 +222,11 @@ export function GuitarTuner({
     blankUntilMsRef.current = 0;
   }, []);
 
-  // Fetch presets on mount only when uncontrolled
-  useEffect(() => {
-    if (controlledPresets && controlledPresets.length > 0) return;
-    let isMounted = true;
-    api.getTuningPresets(440.0).then((data) => {
-      if (isMounted && data && data.length > 0) {
-        setInternalPresets(data);
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, [controlledPresets]);
-
-  // Reset tracker immediately if preset changes externally
+  // Reset tracker when tuning, transpose, A4, or chromatic mode changes
   useEffect(() => {
     resetTrackingState();
-  }, [activePreset.id, resetTrackingState]);
+  }, [activePreset.name, chromaticMode, resetTrackingState]);
 
-  // Clear any pending string pluck highlight timer on unmount
   useEffect(() => {
     return () => {
       if (pluckTimeoutRef.current !== null) {
@@ -178,11 +238,14 @@ export function GuitarTuner({
 
   // Handle external simulated pitch (from demo simulator)
   useEffect(() => {
-    hasSimulatedPitchRef.current = Boolean(simulatedPitch && simulatedPitch.freq > 0);
+    hasSimulatedPitchRef.current = Boolean(
+      simulatedPitch && simulatedPitch.freq > 0
+    );
     if (!simulatedPitch || simulatedPitch.freq <= 0) return;
 
     const frameId = requestAnimationFrame(() => {
-      const targetStr = autoDetectString ? null : lockedStringNumber;
+      const targetStr =
+        !chromaticMode && !autoDetectString ? lockedStringNumber : null;
       const result = evaluatePitch(
         simulatedPitch.freq,
         activePreset,
@@ -207,6 +270,7 @@ export function GuitarTuner({
     activePreset,
     autoDetectString,
     lockedStringNumber,
+    chromaticMode,
     resetTrackingState,
   ]);
 
@@ -225,10 +289,15 @@ export function GuitarTuner({
     }
 
     const lockedStringTarget =
-      !autoDetectString && lockedStringNumber !== null
+      !chromaticMode && !autoDetectString && lockedStringNumber !== null
         ? activePreset.strings.find((s) => s.string === lockedStringNumber) ||
           null
         : null;
+
+    const { minFreqHz, maxFreqHz } = getPresetFrequencyBounds(
+      activePreset,
+      chromaticMode
+    );
 
     const processAudioFrame = () => {
       const nowMs = performance.now();
@@ -241,17 +310,15 @@ export function GuitarTuner({
           buffer,
           sampleRate,
           {
-            minFreqHz: 65,
-            maxFreqHz: 370,
+            minFreqHz,
+            maxFreqHz,
             targetFreqHz: lockedStringTarget?.frequency_hz,
             clarityThreshold: 0.8,
             rmsThreshold: hasActivePitch ? 0.004 : 0.008,
           }
         );
 
-        // 1. Attack-Transient Blanking (45 ms):
-        // Hold pitch updates on abrupt pluck onset while ALWAYS updating prevRms
-        // every frame so blanking releases cleanly after 45 ms.
+        // 1. Attack-Transient Blanking (45 ms)
         const prevRms = prevRmsRef.current;
         const isTransientOnset =
           rms >= 0.008 &&
@@ -268,14 +335,14 @@ export function GuitarTuner({
           return;
         }
 
-        // 2. Validate pitch clarity & Auto-mode ±650 cents boundary
+        // 2. Validate pitch clarity & Auto-mode ±650 cents boundary (disabled in chromatic mode)
         let isValidFrame = frequency > 0 && confidence >= 0.8;
         let closestMatch: {
           target: TuningStringTarget;
           absCents: number;
         } | null = null;
 
-        if (isValidFrame && autoDetectString) {
+        if (isValidFrame && autoDetectString && !chromaticMode) {
           closestMatch = findClosestStringTarget(frequency, activePreset);
           if (closestMatch.absCents > AUTO_MATCH_MAX_CENTS) {
             isValidFrame = false;
@@ -321,7 +388,6 @@ export function GuitarTuner({
               return;
             }
 
-            // Persisted >= 4 consecutive frames: accept genuine octave change & reset filter state
             acceptedOctaveShift = true;
             octaveJumpRef.current = { dir: null, count: 0 };
             medianWindowRef.current = [frequency];
@@ -340,7 +406,7 @@ export function GuitarTuner({
         let resolvedStringNumber: number | null =
           lockedStringTarget?.string ?? null;
 
-        if (autoDetectString && closestMatch) {
+        if (autoDetectString && !chromaticMode && closestMatch) {
           const candString = closestMatch.target.string;
 
           if (activeAutoStringRef.current === null || acceptedOctaveShift) {
@@ -365,7 +431,6 @@ export function GuitarTuner({
               medianWindowRef.current.shift();
             }
           } else {
-            // Candidate string differs from active string: require 4 consecutive frames
             if (stringSwitchRef.current.stringNumber === candString) {
               stringSwitchRef.current.count += 1;
               stringSwitchRef.current.freqs.push(frequency);
@@ -382,7 +447,6 @@ export function GuitarTuner({
               return;
             }
 
-            // Commit string switch and reset median/EMA immediately to avoid cross-string needle drag
             activeAutoStringRef.current = candString;
             const nextWindow = stringSwitchRef.current.freqs.slice(
               -MEDIAN_WINDOW_SIZE
@@ -423,7 +487,6 @@ export function GuitarTuner({
             alpha * (medianFreq - smoothedFreqRef.current);
         }
 
-        // 6. Single unified evaluation driving needle, cents, note, Hz, and status in lockstep
         const unifiedResult = evaluatePitch(
           smoothedFreqRef.current,
           activePreset,
@@ -453,23 +516,54 @@ export function GuitarTuner({
     activePreset,
     autoDetectString,
     lockedStringNumber,
+    chromaticMode,
     resetTrackingState,
   ]);
 
-  const handleSelectPreset = useCallback(
-    (preset: TuningPreset) => {
-      setInternalPresetId(preset.id);
+  const handleSelectItem = useCallback(
+    (item: TunerCatalogItem) => {
+      setInternalItem(item);
       setAutoDetectString(true);
       setLockedStringNumber(null);
+      setChromaticMode(false);
       resetTrackingState();
-      onSelectPreset?.(preset);
+      onSelectCatalogItem?.(item);
+      const built = buildTuningPreset(item, {
+        semitoneOffset,
+        referenceA4Hz,
+      });
+      onSelectPreset?.(built);
     },
-    [onSelectPreset, resetTrackingState]
+    [
+      onSelectCatalogItem,
+      onSelectPreset,
+      semitoneOffset,
+      referenceA4Hz,
+      resetTrackingState,
+    ]
   );
 
-  // String click handler: locks string, resets EMA/median immediately, AND plays plucked reference tone
+  const handleChangeOffset = useCallback(
+    (offset: number) => {
+      setInternalOffset(offset);
+      resetTrackingState();
+      onChangeSemitoneOffset?.(offset);
+    },
+    [onChangeSemitoneOffset, resetTrackingState]
+  );
+
+  const handleChangeA4 = useCallback(
+    (hz: number) => {
+      setInternalA4(hz);
+      resetTrackingState();
+      onChangeReferenceA4Hz?.(hz);
+    },
+    [onChangeReferenceA4Hz, resetTrackingState]
+  );
+
   const handleSelectString = useCallback(
     (str: TuningStringTarget) => {
+      setChromaticMode(false);
       setLockedStringNumber(str.string);
       setAutoDetectString(false);
       setActivePluckingString(str.string);
@@ -477,7 +571,6 @@ export function GuitarTuner({
 
       playReferenceTone(str.frequency_hz, 2.2);
 
-      // Re-evaluate active pitch against newly locked target cleanly
       if (pitchResult && !isSilentRef.current) {
         const updated = evaluatePitch(
           pitchResult.detected_frequency_hz,
@@ -519,89 +612,196 @@ export function GuitarTuner({
     return activePreset.strings[0];
   }, [autoDetectString, lockedStringNumber, pitchResult, activePreset]);
 
-  // Unified gauge state derived from a single TunerPitchResult
+  // Unified readout (switches cleanly between Preset String mode and Chromatic mode)
   const activeResult = isSilent ? null : pitchResult;
-  const cents = activeResult ? activeResult.cents_deviation : 0;
-  const isInTune = activeResult?.tuning_status === "in_tune";
-  const isFlat = activeResult?.tuning_status === "flat";
-  const isSharp = activeResult?.tuning_status === "sharp";
+  const chromaticEval = useMemo(() => {
+    if (!chromaticMode || !activeResult) return null;
+    return evaluateChromaticPitch(
+      activeResult.detected_frequency_hz,
+      referenceA4Hz,
+      selectedItem.useSharps ?? true
+    );
+  }, [chromaticMode, activeResult, referenceA4Hz, selectedItem.useSharps]);
 
-  // Semicircular Gauge SVG Math: -50c to +50c maps from -50 degrees to +50 degrees
-  const needleRotation = Math.max(-50, Math.min(50, cents));
+  const displayNote = chromaticMode
+    ? chromaticEval?.note ?? "--"
+    : activeResult
+    ? activeResult.target_note
+    : currentTargetString.note;
+
+  const displayFreq = chromaticMode
+    ? activeResult?.detected_frequency_hz ?? null
+    : activeResult
+    ? activeResult.detected_frequency_hz
+    : currentTargetString.frequency_hz;
+
+  const cents = chromaticMode
+    ? chromaticEval?.cents ?? 0
+    : activeResult
+    ? activeResult.cents_deviation
+    : 0;
+
+  const status = chromaticMode
+    ? chromaticEval?.status ?? null
+    : activeResult?.tuning_status ?? null;
+
+  const isInTune = status === "in_tune";
+  const isFlat = status === "flat";
+  const isSharp = status === "sharp";
+  const isLocked = !chromaticMode && !autoDetectString;
+
+  // Gauge geometry: wide 224° dual-ring sweep (-50..+50 cents)
+  const needleRotation = Math.max(
+    -GAUGE_MAX_DEG,
+    Math.min(GAUGE_MAX_DEG, (cents / 50) * GAUGE_MAX_DEG)
+  );
+  const accentColor = isInTune
+    ? "#10b981"
+    : isFlat
+    ? "#f59e0b"
+    : isSharp
+    ? "#f43f5e"
+    : "#10b981";
+  const accentLightColor = isInTune
+    ? "#34d399"
+    : isFlat
+    ? "#fbbf24"
+    : isSharp
+    ? "#fb7185"
+    : "#34d399";
+
+  // Glowing sector spanning between inner dome ring and outer tick ring
+  const sectorStartDeg =
+    activeResult === null
+      ? -12
+      : isInTune
+      ? -Math.min(GAUGE_MAX_DEG, (17 / 50) * GAUGE_MAX_DEG)
+      : Math.min(0, needleRotation);
+  const sectorEndDeg =
+    activeResult === null
+      ? 12
+      : isInTune
+      ? Math.min(GAUGE_MAX_DEG, (17 / 50) * GAUGE_MAX_DEG)
+      : Math.max(0, needleRotation);
+
+  const hasWideSector = Math.abs(sectorEndDeg - sectorStartDeg) > 0.5;
+  const activeSectorPath = hasWideSector
+    ? describeAnnularSector(
+        GAUGE_CX,
+        GAUGE_CY,
+        GAUGE_R_INNER,
+        GAUGE_R_OUTER - 2,
+        sectorStartDeg,
+        sectorEndDeg
+      )
+    : "";
+  const activeInnerArcPath = hasWideSector
+    ? describeArc(
+        GAUGE_CX,
+        GAUGE_CY,
+        GAUGE_R_INNER + 1,
+        sectorStartDeg,
+        sectorEndDeg
+      )
+    : "";
+
+  const fineSliderPercent = Math.max(
+    2,
+    Math.min(98, ((cents + 50) / 100) * 100)
+  );
 
   return (
     <div className="w-full space-y-4">
-      {/* Top Controls: Preset Selector, Auto-Detect Toggle, Mic Toggle */}
-      <div className="studio-card rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Preset Selector with Horizontal Swipe on Mobile */}
-        <div className="flex items-center gap-2.5 w-full sm:w-auto min-w-0">
-          <span className="text-xs font-medium text-ink-secondary flex items-center gap-1.5 flex-shrink-0">
-            <Sliders className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
-            <span>Tuning</span>
-          </span>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 touch-pan-x w-full">
-            {presets.map((preset) => {
-              const isSelected = activePreset.id === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-mono font-medium whitespace-nowrap transition-colors duration-100 cursor-pointer flex-shrink-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-                    isSelected
-                      ? "bg-ink-primary text-canvas font-semibold shadow-xs"
-                      : "bg-elevated text-ink-secondary hover:text-ink-primary border border-border-subtle"
-                  }`}
-                >
-                  {preset.name.split(" (")[0]}
-                </button>
-              );
-            })}
-          </div>
+      {/* Top Studio Control Bar */}
+      <div className="studio-card rounded-xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <TuningPicker
+            selectedItem={selectedItem}
+            semitoneOffset={semitoneOffset}
+            onSelectItem={handleSelectItem}
+            onChangeSemitoneOffset={handleChangeOffset}
+          />
+          {selectedItem.popularSongs && (
+            <span className="hidden xl:inline-block text-[11px] text-ink-muted truncate max-w-[260px]">
+              {selectedItem.popularSongs}
+            </span>
+          )}
         </div>
 
-        {/* Auto-Detect String Toggle & Mic Button */}
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto flex-shrink-0">
-          {/* Auto-Detect Toggle */}
-          <div className="flex items-center gap-2 bg-inset border border-border-subtle rounded-lg px-2.5 h-9">
-            <span className="text-xs font-mono text-ink-secondary">
-              {autoDetectString ? "Auto" : "Locked"}
+        <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 flex-shrink-0">
+          {/* Reference A4 Pitch Selector */}
+          <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-inset border border-border-subtle text-xs font-mono text-ink-secondary">
+            <span className="text-ink-muted">A4 =</span>
+            <select
+              value={referenceA4Hz}
+              onChange={(e) => handleChangeA4(Number(e.target.value))}
+              aria-label="Reference A4 concert pitch"
+              className="bg-transparent text-ink-primary font-semibold focus:outline-none cursor-pointer tabular-nums"
+            >
+              {REFERENCE_A4_OPTIONS.map((hz) => (
+                <option key={hz} value={hz} className="bg-surface text-ink-primary">
+                  {hz} Hz
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {/* Auto / Manual Segmented Toggle */}
+          <div className="inline-flex items-center gap-2 h-9 px-2.5 rounded-lg bg-inset border border-border-subtle">
+            <span
+              className={`text-xs font-mono transition-colors ${
+                autoDetectString ? "text-ink-primary font-semibold" : "text-ink-muted"
+              }`}
+            >
+              {t.tuner.auto}
             </span>
             <button
               type="button"
               role="switch"
-              aria-checked={autoDetectString}
-              aria-label="Toggle Auto-Detect String"
+              aria-checked={!autoDetectString}
+              aria-label="Toggle Auto or Manual string lock"
               onClick={() => {
+                setChromaticMode(false);
                 const next = !autoDetectString;
                 setAutoDetectString(next);
                 if (next) {
                   setLockedStringNumber(null);
                 } else {
-                  setLockedStringNumber((prev) => prev ?? pitchResult?.closest_string ?? 6);
+                  setLockedStringNumber(
+                    (prev) => prev ?? pitchResult?.closest_string ?? 6
+                  );
                 }
                 resetTrackingState();
               }}
               className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/80 ${
-                autoDetectString ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-700"
+                !autoDetectString
+                  ? "bg-amber-500"
+                  : "bg-zinc-400 dark:bg-zinc-700"
               }`}
             >
               <span
                 className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform duration-150 ease-out ${
-                  autoDetectString ? "translate-x-4" : "translate-x-0"
+                  !autoDetectString ? "translate-x-4" : "translate-x-0"
                 }`}
               />
             </button>
+            <span
+              className={`text-xs font-mono transition-colors ${
+                !autoDetectString ? "text-ink-primary font-semibold" : "text-ink-muted"
+              }`}
+            >
+              {t.tuner.manual}
+            </span>
           </div>
 
-          {/* Microphone On/Off Toggle */}
+          {/* Primary Mic Button */}
           <button
             type="button"
             onClick={onToggleMic}
-            className={`inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/80 ${
+            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg text-xs font-mono font-semibold transition-colors duration-100 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/80 ${
               isMicActive
-                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-600/30 dark:border-emerald-500/35 hover:bg-emerald-500/20"
-                : "bg-ink-primary text-canvas hover:opacity-90 shadow-xs"
+                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-600/35 dark:border-emerald-500/40 hover:bg-emerald-500/20"
+                : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
             }`}
           >
             {isMicActive ? (
@@ -610,402 +810,449 @@ export function GuitarTuner({
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
-                <Mic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                <span>Mic Active</span>
+                <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.tuner.micActive}</span>
               </>
             ) : (
               <>
                 <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Enable Mic</span>
+                <span>{t.tuner.enableMic}</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* Main Tuner Hero: Precision Cents Gauge */}
-      <div className="studio-card rounded-2xl p-5 sm:p-6 relative overflow-hidden text-center">
-        {/* Subtle Directional Status Hairline */}
-        <div
-          className={`absolute inset-x-0 top-0 h-0.5 transition-colors duration-200 ${
-            isInTune
-              ? "bg-emerald-500"
-              : isFlat
-              ? "bg-amber-500"
-              : isSharp
-              ? "bg-rose-500"
-              : "bg-transparent"
-          }`}
-        />
+      {/* Main 2-Column Tuner Stage: Gauge + String Deck | 3x3 Headstock */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4 items-stretch">
+        {/* Left/Center Main Tuner Card */}
+        <div className="studio-card rounded-2xl p-4 sm:p-6 relative overflow-hidden flex flex-col justify-between">
+          {/* Subtle top mode hairline */}
+          <div
+            className={`absolute inset-x-0 top-0 h-0.5 transition-colors duration-200 ${
+              isInTune
+                ? "bg-emerald-500"
+                : isFlat
+                ? "bg-amber-500"
+                : isSharp
+                ? "bg-rose-500"
+                : "bg-transparent"
+            }`}
+          />
 
-        {/* Tuning Status Indicator */}
-        <div className="min-h-[32px] flex items-center justify-center">
-          {isInTune ? (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/12 border border-emerald-600/30 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>In Tune (±3.5c)</span>
-            </div>
-          ) : isFlat ? (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/12 border border-amber-600/30 dark:border-amber-500/35 text-amber-800 dark:text-amber-300 text-xs font-mono font-medium">
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Flat · Tighten string</span>
-            </div>
-          ) : isSharp ? (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/12 border border-rose-600/30 dark:border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-mono font-medium">
-              <span>Sharp · Loosen string</span>
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </div>
-          ) : (
-            <span className="text-xs font-mono text-ink-muted">
-              {isMicActive
-                ? "Pluck a string to begin tuning…"
-                : "Enable microphone or pluck a test signal above"}
+          {/* Compact Header Meta Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-ink-muted mb-1">
+            <span>
+              {chromaticMode
+                ? t.tuner.chromaticModeTitle
+                : `${selectedItem.shortName}${
+                    semitoneOffset !== 0
+                      ? ` (${semitoneOffset > 0 ? `+${semitoneOffset}` : semitoneOffset} st)`
+                      : ""
+                  }`}
             </span>
-          )}
-        </div>
+            {isLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoDetectString(true);
+                  setLockedStringNumber(null);
+                  resetTrackingState();
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-elevated hover:bg-inset border border-border-subtle text-ink-primary cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>{t.tuner.resetAuto}</span>
+              </button>
+            )}
+          </div>
 
-        {/* Primary Note & Frequency Readout */}
-        <div className="py-2">
-          <div className="flex items-center justify-center gap-3">
-            <span
-              className={`text-6xl sm:text-7xl font-bold font-mono tabular-nums tracking-tight transition-colors duration-150 ${
-                isInTune
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : isFlat
-                  ? "text-amber-600 dark:text-amber-400"
-                  : isSharp
-                  ? "text-rose-600 dark:text-rose-400"
-                  : "text-ink-primary"
-              }`}
+          {/* Wide 224° Concentric Dual-Ring Precision Gauge */}
+          <div className="relative w-full max-w-[490px] mx-auto">
+            <svg
+              viewBox="0 0 480 296"
+              className="w-full h-auto overflow-visible select-none"
+              role="img"
+              aria-label={`Tuner gauge at ${cents.toFixed(1)} cents`}
             >
-              {activeResult
-                ? activeResult.detected_note
-                : currentTargetString.note}
-            </span>
-          </div>
+              <defs>
+                {/* Glow filter for emerald/amber/rose sector edge & needle */}
+                <filter
+                  id="tunerArcGlow"
+                  x="-30%"
+                  y="-30%"
+                  width="160%"
+                  height="160%"
+                >
+                  <feGaussianBlur stdDeviation="3.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-ink-secondary mt-1.5">
-            <span>
-              Target{" "}
-              <strong className="text-ink-primary">
-                {activeResult ? activeResult.target_note : currentTargetString.note}
-              </strong>{" "}
-              (
-              {(activeResult
-                ? activeResult.target_frequency_hz
-                : currentTargetString.frequency_hz
-              ).toFixed(2)}{" "}
-              Hz)
-            </span>
-            <span className="text-border-strong" aria-hidden="true">|</span>
-            <span>
-              Detected{" "}
-              <strong className="text-ink-primary">
-                {activeResult
-                  ? `${activeResult.detected_frequency_hz.toFixed(2)} Hz`
-                  : "—"}
-              </strong>
-            </span>
-          </div>
-        </div>
+                {/* Radial glow for annular sector (bright at inner ring, fading out to ticks) */}
+                <radialGradient
+                  id="tunerSectorGrad"
+                  gradientUnits="userSpaceOnUse"
+                  cx={GAUGE_CX}
+                  cy={GAUGE_CY}
+                  r={GAUGE_R_OUTER}
+                >
+                  <stop
+                    offset={`${Math.round((GAUGE_R_INNER / GAUGE_R_OUTER) * 100)}%`}
+                    stopColor={accentColor}
+                    stopOpacity={activeResult ? 0.36 : 0.08}
+                  />
+                  <stop
+                    offset="88%"
+                    stopColor={accentColor}
+                    stopOpacity={activeResult ? 0.16 : 0.03}
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={accentColor}
+                    stopOpacity={activeResult ? 0.05 : 0}
+                  />
+                </radialGradient>
 
-        {/* Precision Semicircular SVG Meter */}
-        <div className="relative w-full max-w-md mx-auto my-2">
-          <svg
-            viewBox="0 0 320 180"
-            className="w-full h-auto overflow-visible select-none"
-            role="img"
-            aria-label={`Tuner gauge at ${cents.toFixed(1)} cents`}
-          >
-            {/* Background Arc: 180 degree gauge from radius 120 */}
-            <path
-              d="M 40 150 A 120 120 0 0 1 280 150"
-              fill="none"
-              stroke="var(--gauge-track)"
-              strokeWidth="14"
-              strokeLinecap="round"
-            />
+                {/* Subtle glass-dome inner circle shading fading into bottom */}
+                <linearGradient id="innerDomeFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop
+                    offset="0%"
+                    stopColor={accentColor}
+                    stopOpacity={activeResult ? 0.09 : 0.03}
+                  />
+                  <stop offset="48%" stopColor="var(--bg-elevated)" stopOpacity="0.48" />
+                  <stop offset="100%" stopColor="var(--bg-surface)" stopOpacity="0" />
+                </linearGradient>
 
-            {/* Flat Zone (Left): Amber */}
-            <path
-              d="M 40 150 A 120 120 0 0 1 150 31"
-              fill="none"
-              stroke="#d97706"
-              strokeWidth="5"
-              strokeOpacity="0.45"
-            />
+                <linearGradient id="innerDomeStroke" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--ink-secondary)" stopOpacity="0.38" />
+                  <stop offset="72%" stopColor="var(--ink-muted)" stopOpacity="0.16" />
+                  <stop offset="100%" stopColor="var(--ink-muted)" stopOpacity="0" />
+                </linearGradient>
 
-            {/* Center Deadband (±3.5c): Emerald Target */}
-            <path
-              d="M 152 30 A 120 120 0 0 1 168 30"
-              fill="none"
-              stroke="#10b981"
-              strokeWidth="11"
-              strokeLinecap="round"
-            />
+                <linearGradient id="outerRimStroke" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--ink-secondary)" stopOpacity="0.48" />
+                  <stop offset="75%" stopColor="var(--ink-muted)" stopOpacity="0.32" />
+                  <stop offset="100%" stopColor="var(--ink-muted)" stopOpacity="0.18" />
+                </linearGradient>
+              </defs>
 
-            {/* Sharp Zone (Right): Rose */}
-            <path
-              d="M 170 31 A 120 120 0 0 1 280 150"
-              fill="none"
-              stroke="#e11d48"
-              strokeWidth="5"
-              strokeOpacity="0.45"
-            />
-
-            {/* Calibration Tick Marks */}
-            {[-50, -35, -20, -10, 0, 10, 20, 35, 50].map((tick) => {
-              const angleRad = tick * (Math.PI / 180) * 0.9 - Math.PI / 2;
-              const innerR = 104;
-              const outerR = tick === 0 ? 134 : 124;
-              const x1 = 160 + innerR * Math.cos(angleRad);
-              const y1 = 150 + innerR * Math.sin(angleRad);
-              const x2 = 160 + outerR * Math.cos(angleRad);
-              const y2 = 150 + outerR * Math.sin(angleRad);
-              const isCenter = tick === 0;
-
-              return (
-                <line
-                  key={tick}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={
-                    isCenter
-                      ? "#10b981"
-                      : tick < 0
-                      ? "#d97706"
-                      : "#e11d48"
-                  }
-                  strokeWidth={isCenter ? 3.5 : 1.75}
-                  strokeOpacity={isCenter ? 1.0 : 0.7}
+              {/* Soft outer ambient halo behind active arc */}
+              {activeResult && hasWideSector && (
+                <path
+                  d={activeSectorPath}
+                  fill="url(#tunerSectorGrad)"
                 />
-              );
-            })}
+              )}
+              {!activeResult && hasWideSector && (
+                <path
+                  d={activeSectorPath}
+                  fill="url(#tunerSectorGrad)"
+                />
+              )}
 
-            {/* Gauge Needle */}
-            <g
-              transform={`rotate(${needleRotation}, 160, 150)`}
-              className="transition-transform duration-75 ease-out"
-            >
-              <line
-                x1="160"
-                y1="150"
-                x2="160"
-                y2="24"
-                stroke={
-                  isInTune
-                    ? "#10b981"
-                    : isFlat
-                    ? "#d97706"
-                    : isSharp
-                    ? "#e11d48"
-                    : "var(--ink-muted)"
-                }
-                strokeWidth={isInTune ? "4" : "3"}
+              {/* Subtle radial guide ring between inner dome and outer rim */}
+              <path
+                d={describeArc(
+                  GAUGE_CX,
+                  GAUGE_CY,
+                  GAUGE_R_OUTER,
+                  -GAUGE_MAX_DEG,
+                  GAUGE_MAX_DEG
+                )}
+                fill="none"
+                stroke="url(#outerRimStroke)"
+                strokeWidth="2.5"
                 strokeLinecap="round"
               />
-              <circle
-                cx="160"
-                cy="24"
-                r={isInTune ? "5.5" : "4"}
-                fill={
-                  isInTune
-                    ? "#10b981"
-                    : isFlat
-                    ? "#d97706"
-                    : isSharp
-                    ? "#e11d48"
-                    : "var(--ink-muted)"
-                }
-              />
-              <circle
-                cx="160"
-                cy="150"
-                r="9"
-                fill="var(--gauge-hub-fill)"
-                stroke="var(--gauge-hub-stroke)"
-                strokeWidth="2.5"
-              />
-            </g>
-
-            {/* Scale Labels */}
-            <text
-              x="34"
-              y="172"
-              className="fill-amber-700 dark:fill-amber-400"
-              fontSize="11"
-              fontWeight="600"
-              fontFamily="monospace"
-              textAnchor="middle"
-            >
-              -50c
-            </text>
-            <text
-              x="160"
-              y="172"
-              className="fill-emerald-700 dark:fill-emerald-400"
-              fontSize="11"
-              fontWeight="700"
-              fontFamily="monospace"
-              textAnchor="middle"
-            >
-              0c (In Tune)
-            </text>
-            <text
-              x="286"
-              y="172"
-              className="fill-rose-700 dark:fill-rose-400"
-              fontSize="11"
-              fontWeight="600"
-              fontFamily="monospace"
-              textAnchor="middle"
-            >
-              +50c
-            </text>
-          </svg>
-        </div>
-
-        {/* Precision Numeric Cents Readout */}
-        <div className="flex items-center justify-center gap-2 mt-1">
-          <span
-            className={`text-2xl font-bold font-mono tabular-nums tracking-tight ${
-              isInTune
-                ? "text-emerald-600 dark:text-emerald-400"
-                : isFlat
-                ? "text-amber-600 dark:text-amber-400"
-                : isSharp
-                ? "text-rose-600 dark:text-rose-400"
-                : "text-ink-muted"
-            }`}
-          >
-            {activeResult
-              ? `${cents > 0 ? "+" : ""}${cents.toFixed(1)} cents`
-              : "0.0 cents"}
-          </span>
-        </div>
-
-        {/* Pitch Clarity Meter */}
-        <div className="max-w-xs mx-auto mt-3">
-          <div className="h-1.5 w-full bg-elevated rounded-full overflow-hidden flex">
-            <div
-              className={`h-full transition-[width] duration-100 ${
-                isInTune
-                  ? "bg-emerald-500"
-                  : isFlat
-                  ? "bg-amber-500"
-                  : "bg-rose-500"
-              }`}
-              style={{
-                width: activeResult
-                  ? `${Math.max(10, activeResult.confidence * 100)}%`
-                  : "0%",
-              }}
-            />
-          </div>
-          <div className="flex justify-between text-[11px] font-mono tabular-nums text-ink-muted mt-1">
-            <span>Pitch Clarity</span>
-            <span>
-              {activeResult
-                ? `${Math.round(activeResult.confidence * 100)}%`
-                : "0%"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 6 Interactive Guitar String Buttons (Manual String Lock & Reference Audio) */}
-      <div className="studio-card rounded-xl p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-          <div>
-            <h3 className="text-sm font-semibold tracking-tight text-ink-primary flex items-center gap-1.5">
-              <Volume2
-                className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
-                aria-hidden="true"
-              />
-              <span>String Lock &amp; Reference Tones</span>
-            </h3>
-            <p className="text-xs text-ink-secondary mt-0.5">
-              Tap a string to narrow DSP filter tracking and hear its reference pitch
-            </p>
-          </div>
-
-          {!autoDetectString && (
-            <button
-              type="button"
-              onClick={() => {
-                setAutoDetectString(true);
-                setLockedStringNumber(null);
-                resetTrackingState();
-              }}
-              className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-lg bg-elevated text-ink-primary hover:bg-inset border border-border-subtle text-xs font-mono cursor-pointer transition-colors duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-            >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
-              <span>Reset to Auto</span>
-            </button>
-          )}
-        </div>
-
-        {/* 6 String Buttons in 6..1 order (Low E on left to High E on right) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
-          {activePreset.strings.map((str) => {
-            const isTargeted = currentTargetString.string === str.string;
-            const isLocked =
-              !autoDetectString && lockedStringNumber === str.string;
-            const isPlucking = activePluckingString === str.string;
-
-            return (
-              <button
-                key={str.string}
-                type="button"
-                onClick={() => handleSelectString(str)}
-                className={`relative flex flex-col items-center justify-center min-h-[96px] p-3 rounded-xl border transition-colors duration-100 cursor-pointer group active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-                  isTargeted
-                    ? isInTune
-                      ? "bg-emerald-500/12 border-emerald-600/40 dark:border-emerald-500/45"
-                      : "bg-amber-500/12 border-amber-600/40 dark:border-amber-500/45"
-                    : "bg-inset border-border-subtle hover:bg-elevated hover:border-border-strong"
-                } ${isPlucking ? "scale-[0.97]" : ""}`}
-              >
-                {isTargeted && (
-                  <span
-                    className={`absolute top-2.5 right-2.5 w-2 h-2 rounded-full ${
-                      isInTune ? "bg-emerald-500" : "bg-amber-500"
-                    }`}
-                  />
+              {/* Thin inner bezel line under outer tick rim */}
+              <path
+                d={describeArc(
+                  GAUGE_CX,
+                  GAUGE_CY,
+                  GAUGE_R_OUTER - 5,
+                  -GAUGE_MAX_DEG,
+                  GAUGE_MAX_DEG
                 )}
+                fill="none"
+                stroke="var(--border-strong)"
+                strokeOpacity="0.45"
+                strokeWidth="1"
+              />
 
-                <span className="text-[11px] font-mono font-medium text-ink-secondary mb-0.5">
-                  String {str.string}
-                  {isLocked ? " · Lock" : ""}
-                </span>
+              {/* 101 Precision Tick Marks (-50..+50, every 1 cent) */}
+              {Array.from({ length: 101 }, (_, i) => -50 + i).map((tick) => {
+                const isMajor = tick % 10 === 0;
+                const isMid = tick % 5 === 0 && !isMajor;
+                const angle = (tick / 50) * GAUGE_MAX_DEG;
+                const innerR = isMajor
+                  ? GAUGE_R_OUTER - 26
+                  : isMid
+                  ? GAUGE_R_OUTER - 16
+                  : GAUGE_R_OUTER - 11;
+                const outerR = GAUGE_R_OUTER - 2;
+                const p1 = polarToCartesian(GAUGE_CX, GAUGE_CY, innerR, angle);
+                const p2 = polarToCartesian(GAUGE_CX, GAUGE_CY, outerR, angle);
+                const isZero = tick === 0;
+                return (
+                  <line
+                    key={tick}
+                    x1={p1.x}
+                    y1={p1.y}
+                    x2={p2.x}
+                    y2={p2.y}
+                    stroke={isZero ? accentLightColor : "var(--ink-secondary)"}
+                    strokeOpacity={isZero ? 0.95 : isMajor ? 0.72 : isMid ? 0.45 : 0.25}
+                    strokeWidth={isZero ? 2.2 : isMajor ? 1.8 : isMid ? 1.2 : 0.9}
+                  />
+                );
+              })}
 
-                <span
-                  className={`text-2xl font-bold font-mono tabular-nums tracking-tight ${
-                    isTargeted
-                      ? isInTune
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : "text-amber-700 dark:text-amber-300"
-                      : "text-ink-primary"
+              {/* All 11 Major Numeric Labels (-50, -40, -30, -20, -10, 0, +10, +20, +30, +40, +50) */}
+              {[-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map((tick) => {
+                const angle = (tick / 50) * GAUGE_MAX_DEG;
+                const pos = polarToCartesian(
+                  GAUGE_CX,
+                  GAUGE_CY,
+                  GAUGE_LABEL_R,
+                  angle
+                );
+                const text = tick > 0 ? `+${tick}` : `${tick}`;
+                return (
+                  <text
+                    key={`lbl-${tick}`}
+                    x={pos.x}
+                    y={pos.y + 4}
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontFamily="monospace"
+                    fontWeight={tick === 0 ? "600" : "500"}
+                    fill={
+                      tick === 0 ? "var(--ink-primary)" : "var(--ink-secondary)"
+                    }
+                    fillOpacity={tick === 0 ? 0.95 : 0.8}
+                  >
+                    {text}
+                  </text>
+                );
+              })}
+
+              {/* Inner Circular Glass Dome Ring */}
+              <circle
+                cx={GAUGE_CX}
+                cy={GAUGE_CY}
+                r={GAUGE_R_INNER}
+                fill="url(#innerDomeFill)"
+                stroke="url(#innerDomeStroke)"
+                strokeWidth="1.5"
+              />
+
+              {/* Glowing Active Arc along top edge of Inner Dome */}
+              {hasWideSector && (
+                <path
+                  d={activeInnerArcPath}
+                  fill="none"
+                  stroke={accentLightColor}
+                  strokeOpacity={activeResult ? 0.98 : 0.42}
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  filter={activeResult ? "url(#tunerArcGlow)" : undefined}
+                />
+              )}
+
+              {/* Razor-Sharp Tapered Needle strictly spanning inner ring -> outer rim */}
+              <g
+                transform={`rotate(${needleRotation}, ${GAUGE_CX}, ${GAUGE_CY})`}
+                className="transition-transform duration-75 ease-out"
+              >
+                <polygon
+                  points={`${GAUGE_CX - 4.2},${GAUGE_CY - (GAUGE_R_INNER - 2)} ${GAUGE_CX - 0.6},${GAUGE_CY - (GAUGE_R_OUTER - 2)} ${GAUGE_CX + 0.6},${GAUGE_CY - (GAUGE_R_OUTER - 2)} ${GAUGE_CX + 4.2},${GAUGE_CY - (GAUGE_R_INNER - 2)}`}
+                  fill={activeResult ? accentLightColor : "var(--ink-muted)"}
+                  fillOpacity={activeResult ? 1 : 0.55}
+                  filter={activeResult ? "url(#tunerArcGlow)" : undefined}
+                />
+              </g>
+            </svg>
+
+            {/* Centered Note, Frequency & Solid Status Pill inside the inner dome */}
+            <div className="pointer-events-none absolute inset-x-0 top-[35%] bottom-[6%] flex flex-col items-center justify-center text-center">
+              <div className="text-6xl sm:text-[68px] font-bold font-mono tracking-tight tabular-nums leading-none text-ink-primary">
+                {displayNote}
+              </div>
+
+              <div className="text-base sm:text-lg font-mono tabular-nums text-ink-secondary mt-1.5">
+                {displayFreq !== null ? `${displayFreq.toFixed(1)} Hz` : "— Hz"}
+              </div>
+
+              <div className="mt-3 min-h-[32px] flex items-center justify-center">
+                {isInTune ? (
+                  <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg bg-emerald-500 text-white text-xs sm:text-sm font-mono font-bold tracking-wider shadow-[0_0_20px_rgba(16,185,129,0.45)]">
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>{t.tuner.inTune}</span>
+                    {isLocked && (
+                      <Lock className="w-3.5 h-3.5 opacity-95" aria-hidden="true" />
+                    )}
+                  </div>
+                ) : isFlat ? (
+                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 text-zinc-950 text-xs sm:text-sm font-mono font-bold tracking-wide shadow-[0_0_18px_rgba(245,158,11,0.38)]">
+                    <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                    <span>{t.tuner.flatTighten}</span>
+                  </div>
+                ) : isSharp ? (
+                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-500 text-white text-xs sm:text-sm font-mono font-bold tracking-wide shadow-[0_0_18px_rgba(244,63,94,0.38)]">
+                    <span>{t.tuner.sharpLoosen}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                ) : (
+                  <span className="text-[11px] sm:text-xs font-mono text-ink-muted px-4 max-w-[200px] leading-snug">
+                    {isMicActive
+                      ? t.tuner.pluckPrompt
+                      : t.tuner.idlePrompt}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Horizontal Fine Cents Bar with Vertical Tick Marker */}
+          <div className="w-full max-w-[260px] mx-auto -mt-1 mb-5">
+            <div className="flex items-center gap-2.5">
+              <span className="text-sm font-mono text-ink-muted leading-none">−</span>
+              <div className="relative flex-1 h-1.5 rounded-full bg-elevated">
+                <div
+                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[3.5px] h-4 rounded-full transition-[left] duration-75 ${
+                    isInTune
+                      ? "bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.7)]"
+                      : isFlat
+                      ? "bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.7)]"
+                      : isSharp
+                      ? "bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.7)]"
+                      : "bg-ink-muted/70"
                   }`}
-                >
-                  {str.note}
-                </span>
+                  style={{ left: `${activeResult ? fineSliderPercent : 50}%` }}
+                />
+              </div>
+              <span className="text-sm font-mono text-ink-muted leading-none">+</span>
+            </div>
+            <div className="text-center text-xs font-mono tabular-nums text-ink-secondary mt-2">
+              {activeResult
+                ? `${cents === 0 ? "0" : `${cents > 0 ? "+" : ""}${cents.toFixed(1)}`} ${t.tuner.centsLabel} (${
+                    isInTune ? t.tuner.inTuneWord : isFlat ? t.tuner.flat : t.tuner.sharp
+                  })`
+                : `0 ${t.tuner.centsLabel} (${t.tuner.ready})`}
+            </div>
+          </div>
 
-                <span className="text-[11px] font-mono tabular-nums text-ink-muted mt-0.5">
-                  {str.frequency_hz.toFixed(2)} Hz
-                </span>
+          {/* 6 Interactive Guitar String Buttons (Frequency cleanly below each card) */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+            {activePreset.strings.map((str) => {
+              const isTargeted =
+                !chromaticMode && currentTargetString.string === str.string;
+              const isStrLocked =
+                !chromaticMode &&
+                !autoDetectString &&
+                lockedStringNumber === str.string;
+              const isPlucking = activePluckingString === str.string;
+              const pitchLetter = str.note.replace(/\d+$/, "");
+              const displayLetter =
+                str.string === 1 ? pitchLetter.toLowerCase() : pitchLetter;
+              const subLabel =
+                str.string === 6
+                  ? `Low ${pitchLetter} / 6th`
+                  : str.string === 1
+                  ? `High ${pitchLetter} / 1st`
+                  : formatOrdinalString(str.string);
 
-                <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-mono text-ink-muted group-hover:text-ink-primary transition-colors">
-                  <Volume2 className="w-3 h-3" aria-hidden="true" />
-                  <span>Pluck</span>
-                </span>
-              </button>
-            );
-          })}
+              return (
+                <div key={str.string} className="flex flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectString(str)}
+                    className={`relative w-full flex flex-col items-center justify-center rounded-xl border py-3 px-1.5 transition-all duration-100 cursor-pointer group active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                      isTargeted
+                        ? isFlat
+                          ? "bg-amber-500/15 border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.22)]"
+                          : isSharp
+                          ? "bg-rose-500/15 border-rose-400/70 shadow-[0_0_16px_rgba(244,63,94,0.22)]"
+                          : "bg-emerald-500/16 border-emerald-400/75 shadow-[0_0_16px_rgba(16,185,129,0.26)]"
+                        : "bg-inset/80 border-border-subtle hover:bg-elevated hover:border-border-strong"
+                    } ${isPlucking ? "scale-[0.96]" : ""}`}
+                  >
+                    {isTargeted && (
+                      <span
+                        className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
+                          isFlat
+                            ? "bg-amber-400 shadow-[0_0_6px_rgba(245,158,11,0.9)]"
+                            : isSharp
+                            ? "bg-rose-400 shadow-[0_0_6px_rgba(244,63,94,0.9)]"
+                            : "bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.9)]"
+                        }`}
+                      />
+                    )}
+                    <span className="text-xl font-bold font-mono leading-tight text-ink-primary">
+                      {displayLetter}
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono mt-0.5 whitespace-nowrap ${
+                        isTargeted ? "text-ink-primary/85" : "text-ink-muted"
+                      }`}
+                    >
+                      {subLabel}
+                      {isStrLocked ? " · 🔒" : ""}
+                    </span>
+                    <Volume2
+                      className="w-3 h-3 text-ink-muted absolute bottom-1.5 right-1.5 opacity-0 group-hover:opacity-75 transition-opacity hidden sm:block"
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <span
+                    className={`text-[11px] font-mono tabular-nums ${
+                      isTargeted
+                        ? isFlat
+                          ? "text-amber-600 dark:text-amber-400 font-semibold"
+                          : isSharp
+                          ? "text-rose-600 dark:text-rose-400 font-semibold"
+                          : "text-emerald-600 dark:text-emerald-400 font-semibold"
+                        : "text-ink-muted"
+                    }`}
+                  >
+                    {str.frequency_hz.toFixed(1)} Hz
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
+
+        {/* Right Panel: Interactive 3x3 Guitar Headstock */}
+        <TunerHeadstock
+          preset={activePreset}
+          targetString={currentTargetString}
+          isLocked={isLocked}
+          tuningStatus={status}
+          cents={cents}
+          isSilent={isSilent}
+          onSelectString={handleSelectString}
+        />
       </div>
+
+      {/* Bottom Live Waveform Oscilloscope & Chromatic Toggle */}
+      <TunerWaveform
+        micManager={micManager}
+        isMicActive={isMicActive}
+        chromaticMode={chromaticMode}
+        onToggleChromatic={() => {
+          setChromaticMode((v) => !v);
+          resetTrackingState();
+        }}
+        sampleRate={micSampleRate}
+        tuningStatus={status}
+        isSilent={isSilent}
+      />
     </div>
   );
 }

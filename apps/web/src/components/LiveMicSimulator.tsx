@@ -5,6 +5,7 @@ import { Radio, Volume2 } from "lucide-react";
 import { TuningPreset } from "../types";
 import { playReferenceTone } from "../lib/tuner-dsp";
 import { guitarSynth } from "../lib/synth";
+import { useLanguage } from "../context/LanguageContext";
 
 interface LiveMicSimulatorProps {
   mode: "tuner" | "chord";
@@ -19,6 +20,7 @@ export function LiveMicSimulator({
   onSimulatePitch,
   onSimulateChord,
 }: LiveMicSimulatorProps) {
+  const { t } = useLanguage();
   const lowE =
     activePreset.strings.find((s) => s.string === 6) || activePreset.strings[0];
   const targetE = lowE.frequency_hz;
@@ -45,20 +47,20 @@ export function LiveMicSimulator({
             aria-hidden="true"
           />
           <h4 className="text-xs font-semibold text-ink-primary">
-            Test Signal Generator
+            {t.tuner.simulator.title}
           </h4>
           <span className="text-xs text-ink-muted hidden sm:inline">
-            Audition reference signals without a microphone
+            {t.tuner.simulator.subtitle}
           </span>
         </div>
 
         <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-elevated text-ink-secondary border border-border-subtle">
-          Synth Ready
+          {t.tuner.simulator.badge}
         </span>
       </div>
 
       {mode === "tuner" ? (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x pb-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() =>
@@ -68,7 +70,7 @@ export function LiveMicSimulator({
           >
             <Volume2 className="w-3 h-3" aria-hidden="true" />
             <span>
-              {lowE.note} Flat (-18c)
+              {lowE.note} {t.tuner.simulator.flat}
             </span>
           </button>
 
@@ -81,7 +83,7 @@ export function LiveMicSimulator({
           >
             <Volume2 className="w-3 h-3" aria-hidden="true" />
             <span>
-              {lowE.note} In-Tune (0c)
+              {lowE.note} {t.tuner.simulator.inTune}
             </span>
           </button>
 
@@ -94,11 +96,11 @@ export function LiveMicSimulator({
           >
             <Volume2 className="w-3 h-3" aria-hidden="true" />
             <span>
-              {lowE.note} Sharp (+22c)
+              {lowE.note} {t.tuner.simulator.sharp}
             </span>
           </button>
 
-          <span className="h-4 w-px bg-border-strong mx-1 flex-shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline-block h-4 w-px bg-border-strong mx-0.5 flex-shrink-0" aria-hidden="true" />
 
           {activePreset.strings
             .filter((s) => s.string !== 6)
@@ -122,7 +124,7 @@ export function LiveMicSimulator({
             ))}
         </div>
       ) : (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x pb-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {["G", "Em7", "Cmaj7", "D7", "Am", "Fadd9"].map((chord) => (
             <button
               key={chord}
@@ -131,7 +133,7 @@ export function LiveMicSimulator({
               className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-elevated hover:bg-inset text-ink-primary border border-border-subtle hover:border-border-strong transition-colors text-xs font-mono font-medium whitespace-nowrap flex-shrink-0 cursor-pointer active:scale-[0.98]"
             >
               <Volume2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <span>Strum {chord}</span>
+              <span>{t.tuner.simulator.strum} {chord}</span>
             </button>
           ))}
         </div>

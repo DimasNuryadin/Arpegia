@@ -18,6 +18,7 @@ import {
   FileText,
 } from "lucide-react";
 import { useStudio } from "../context/StudioContext";
+import { useLanguage } from "../context/LanguageContext";
 
 export interface NavItem {
   id: string;
@@ -124,7 +125,20 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const { mockMode, setMockMode, backendStatus, analysisData, handleLoadPreset } = useStudio();
+  const { t } = useLanguage();
   const collapsed = isCollapsed && !isMobileOpen;
+
+  const localizedSections = NAVIGATION_SECTIONS.map((section, idx) => ({
+    ...section,
+    title: idx === 0 ? t.sidebar.studioEngineSection : t.sidebar.arrangeSection,
+    items: section.items.map((item) => {
+      const key = item.id as keyof typeof t.sidebar.nav;
+      const tr = t.sidebar.nav[key];
+      return tr
+        ? { ...item, name: tr.name, description: tr.desc }
+        : item;
+    }),
+  }));
 
   // Helper to determine active state
   const isItemActive = (href: string) => {
@@ -195,7 +209,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                   </span>
                 </div>
                 <span className="text-[10px] text-ink-muted font-mono truncate whitespace-nowrap">
-                  Precision Guitar Studio
+                  {t.sidebar.tagline}
                 </span>
               </div>
             )}
@@ -207,8 +221,8 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
               type="button"
               onClick={() => setIsCollapsed(true)}
               className="hidden md:flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-ink-secondary hover:text-ink-primary hover:border-border-strong transition-colors active:scale-90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
+              title={t.sidebar.collapse}
+              aria-label={t.sidebar.collapse}
             >
               <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -222,8 +236,8 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
               type="button"
               onClick={() => setIsCollapsed(false)}
               className="flex h-8 w-10 items-center justify-center rounded-lg border border-border-subtle bg-elevated/80 text-ink-secondary hover:bg-elevated hover:text-ink-primary hover:border-border-strong transition-colors active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
+              title={t.sidebar.expand}
+              aria-label={t.sidebar.expand}
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -237,7 +251,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
             <div className="flex items-center justify-between gap-2 text-[10px] text-ink-muted mb-1 whitespace-nowrap">
               <span className="flex items-center gap-1">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true" />
-                ACTIVE TRACK
+                {t.sidebar.activeTrack}
               </span>
               <span className="text-emerald-700 dark:text-emerald-400 font-medium tabular-nums">
                 {analysisData.metadata.bpm || 120} BPM
@@ -256,7 +270,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
             collapsed ? "px-2 py-2 space-y-1.5" : "px-2.5 py-3 space-y-5"
           }`}
         >
-          {NAVIGATION_SECTIONS.map((section, sectionIndex) => (
+          {localizedSections.map((section, sectionIndex) => (
             <div key={section.title} className={collapsed ? "space-y-1" : "space-y-1"}>
               {collapsed ? (
                 sectionIndex > 0 && (
@@ -353,21 +367,21 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                 <div className="flex flex-col min-w-0 whitespace-nowrap">
                   <span className="text-[11px] font-semibold text-ink-primary truncate">
                     {mockMode || backendStatus === "mock"
-                      ? "Mock Engine"
+                      ? t.sidebar.mockEngine
                       : backendStatus === "online"
-                        ? "API Online"
+                        ? t.header.apiOnline
                         : backendStatus === "connecting"
-                          ? "Connecting..."
-                          : "API Offline"}
+                          ? t.header.connecting
+                          : t.header.apiOffline}
                   </span>
                   <span className="text-[9px] text-ink-muted truncate">
                     {mockMode || backendStatus === "mock"
-                      ? "Simulation"
+                      ? t.sidebar.simulation
                       : backendStatus === "online"
-                        ? "Backend reachable"
+                        ? t.sidebar.backendReachable
                         : backendStatus === "connecting"
-                          ? "Checking /health"
-                          : "Backend unreachable"}
+                          ? t.sidebar.checkingHealth
+                          : t.sidebar.backendUnreachable}
                   </span>
                 </div>
               </div>
@@ -381,7 +395,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                 className={`relative inline-flex h-4 w-7 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
                   mockMode ? "bg-amber-500" : "bg-emerald-500"
                 }`}
-                title={mockMode ? "Switch to Live FastAPI Backend" : "Switch to Mock Simulation"}
+                title={mockMode ? t.sidebar.switchToLive : t.sidebar.switchToMock}
               >
                 <span
                   className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
@@ -414,12 +428,12 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
           {/* Quick Preset Selector */}
           {!collapsed && (
             <div className="flex items-center gap-1.5 pt-1 font-mono text-[11px] whitespace-nowrap">
-              <span className="text-ink-muted text-[10px]">DEMO:</span>
+              <span className="text-ink-muted text-[10px]">{t.sidebar.demoLabel}</span>
               <button
                 type="button"
                 onClick={() => handleLoadPreset("neo-soul-g")}
                 className="flex-1 px-1.5 py-1 rounded bg-surface hover:bg-elevated text-ink-primary border border-border-subtle text-center text-[10px] transition cursor-pointer active:scale-95 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                title="Load Neo Soul Demo"
+                title={t.sidebar.loadNeoSoul}
               >
                 Neo Soul (G)
               </button>
@@ -427,7 +441,7 @@ export function Sidebar({ isMobileOpen = false, onCloseMobile }: SidebarProps) {
                 type="button"
                 onClick={() => handleLoadPreset("acoustic-c")}
                 className="flex-1 px-1.5 py-1 rounded bg-surface hover:bg-elevated text-ink-primary border border-border-subtle text-center text-[10px] transition cursor-pointer active:scale-95 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
-                title="Load Acoustic Demo"
+                title={t.sidebar.loadAcoustic}
               >
                 Acoustic (C)
               </button>

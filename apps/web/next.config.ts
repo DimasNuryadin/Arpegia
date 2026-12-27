@@ -8,6 +8,12 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Match FastAPI's 50MB upload limit (+ multipart overhead) for proxied audio uploads
+    proxyClientMaxBodySize: "55mb",
+    // Allow longer synchronous audio uploads/conversions through the same-origin proxy
+    proxyTimeout: 120000,
+  },
   turbopack: {
     rules: {
       "*.css": {

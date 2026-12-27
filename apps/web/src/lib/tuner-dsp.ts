@@ -578,7 +578,7 @@ function refineFundamentalPeak(
 ): number {
   const durationSec = length / sampleRate;
   // Need sufficient frequency resolution (~>=110ms) so f0 is well-separated from 2*f0 and 50/60Hz hum
-  if (durationSec < 0.11 || coarseFreqHz < 65) {
+  if (durationSec < 0.11 || coarseFreqHz < 42) {
     return coarseFreqHz;
   }
 
@@ -751,7 +751,10 @@ export function detectPitchAutocorrelation(
   // Pre-cancel stationary 50/60 Hz hum (prevents Q=12 notch startup ringing on pure hum)
   removeDcAndStationaryMainsHum(buffer, scratchWorkA, bufferLen, sampleRate, mean);
   // Save a copy of transient-free DC+hum-canceled signal? We can run Notches + HPF next:
-  // Notch 50 Hz (Q=12) -> Notch 60 Hz (Q=12) -> 2nd-order Butterworth HPF @ 64 Hz
+  // Notch 50 Hz (Q=12) -> Notch 60 Hz (Q=12) -> 2nd-order Butterworth HPF
+  // Keep exact 64 Hz HPF for standard/drop-D (minFreqHz >= 65), and relax adaptively
+  // only for baritone / down-tuned presets (e.g., B1 = 61.74 Hz, A1 = 55.00 Hz).
+  const hpfCutoffHz = minFreqHz < 65 ? Math.max(36, minFreqHz * 0.85) : 64;
   applyNotchBiquad(scratchWorkA, scratchPreLpf, bufferLen, sampleRate, 50, 12);
   applyNotchBiquad(scratchPreLpf, scratchFiltered, bufferLen, sampleRate, 60, 12);
   applyButterworthBiquad(
@@ -759,7 +762,7 @@ export function detectPitchAutocorrelation(
     scratchPreLpf,
     bufferLen,
     sampleRate,
-    64,
+    hpfCutoffHz,
     "highpass",
     0
   );

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegistrar } from "../components/PwaRegistrar";
 import "./globals.css";
 import { StudioProvider } from "../context/StudioContext";
+import { LanguageProvider } from "../context/LanguageContext";
 import { AppShell } from "../components/AppShell";
 
 const geistSans = Geist({
@@ -71,9 +72,11 @@ export default function RootLayout({
       </head>
       <body className="h-dvh w-full max-w-full bg-canvas text-ink-primary selection:bg-emerald-500/25 selection:text-emerald-700 dark:selection:text-emerald-200 antialiased overscroll-none overflow-hidden">
         <PwaRegistrar />
-        <StudioProvider>
-          <AppShell>{children}</AppShell>
-        </StudioProvider>
+        <LanguageProvider>
+          <StudioProvider>
+            <AppShell>{children}</AppShell>
+          </StudioProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

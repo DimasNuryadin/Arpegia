@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   ArpegiaApiClient,
   resolveApiBaseUrl,
@@ -128,5 +130,34 @@ describe("Production Readiness — Explicit offline fallback labels", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("Production Readiness — Next.js proxy limits for audio uploads", () => {
+  it("configures proxyClientMaxBodySize above 50MB and extended proxyTimeout", () => {
+    const configPath = path.resolve(process.cwd(), "next.config.ts");
+    const content = fs.readFileSync(configPath, "utf8");
+
+    const sizeMatch = content.match(
+      /proxyClientMaxBodySize\s*:\s*["'](\d+)\s*mb["']/i
+    );
+    assert.ok(
+      sizeMatch,
+      "Expected experimental.proxyClientMaxBodySize to be configured in MB in next.config.ts"
+    );
+    assert.ok(
+      Number(sizeMatch[1]) >= 50,
+      `Expected proxyClientMaxBodySize >= 50mb for FastAPI 50MB uploads, got ${sizeMatch[1]}mb`
+    );
+
+    const timeoutMatch = content.match(/proxyTimeout\s*:\s*(\d+)/);
+    assert.ok(
+      timeoutMatch,
+      "Expected experimental.proxyTimeout to be configured in next.config.ts"
+    );
+    assert.ok(
+      Number(timeoutMatch[1]) >= 120000,
+      `Expected proxyTimeout >= 120000ms, got ${timeoutMatch[1]}ms`
+    );
   });
 });
