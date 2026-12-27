@@ -17,6 +17,7 @@ import {
   Mic,
   Layers,
   BookOpen,
+  GraduationCap,
   Sun,
   Moon,
   FileText,
@@ -80,6 +81,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       title: t.routes.chords,
       category: t.routes.arrangeCategory,
       icon: BookOpen,
+    },
+    "/theory": {
+      title: t.routes.theory,
+      category: t.routes.arrangeCategory,
+      icon: GraduationCap,
     },
     "/lyrics-chords": {
       title: t.routes.lyricsChords,

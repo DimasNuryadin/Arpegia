@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Cpu,
   BookOpen,
+  GraduationCap,
   Disc3,
   FileText,
 } from "lucide-react";
@@ -93,6 +94,15 @@ export const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/chords",
         icon: BookOpen,
         description: "Interactive voicings & scale diagrams",
+      },
+      {
+        id: "theory",
+        name: "Music Theory",
+        href: "/theory",
+        icon: GraduationCap,
+        badge: "Scales",
+        badgeColor: "bg-emerald-500/15 border-emerald-500/30 text-emerald-300",
+        description: "Interactive scales, modes & boxes",
       },
       {
         id: "lyrics-chords",
