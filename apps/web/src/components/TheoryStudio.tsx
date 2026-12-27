@@ -30,6 +30,7 @@ import { CircleOfFifths } from "./CircleOfFifths";
 import { ChordProgressionLab } from "./ChordProgressionLab";
 import { EarTrainingQuiz } from "./EarTrainingQuiz";
 import { TheoryCheatSheet } from "./TheoryCheatSheet";
+import { LiveScaleTrainer } from "./LiveScaleTrainer";
 import {
   GraduationCap,
   Play,
@@ -44,6 +45,7 @@ import {
   Music,
   Headphones,
   BookOpen,
+  Mic,
 } from "lucide-react";
 
 const CATEGORY_ORDER: Array<ScaleCategory | "all"> = [
@@ -58,9 +60,9 @@ export function TheoryStudio() {
   const { locale, t } = useLanguage();
   const { analysisData } = useStudio();
 
-  // Workspace tab: 'scales' | 'circle' | 'lab' | 'ear' | 'cheat'
+  // Workspace tab: 'scales' | 'circle' | 'lab' | 'ear' | 'cheat' | 'trainer'
   const [activeTab, setActiveTab] = useState<
-    "scales" | "circle" | "lab" | "ear" | "cheat"
+    "scales" | "circle" | "lab" | "ear" | "cheat" | "trainer"
   >("scales");
 
   // Default: A Minor Pentatonic (most iconic guitar scale!)
@@ -275,6 +277,7 @@ export function TheoryStudio() {
               { id: "lab", label: t.theory.tabLab, Icon: ListMusic },
               { id: "ear", label: t.theory.tabEar, Icon: Headphones },
               { id: "cheat", label: t.theory.tabCheat, Icon: BookOpen },
+              { id: "trainer", label: t.theory.tabTrainer, Icon: Mic },
             ] as const
           ).map(({ id, label, Icon }) => {
             const active = activeTab === id;
@@ -326,6 +329,9 @@ export function TheoryStudio() {
 
       {/* Tab 5: CAGED System & Cheat Sheet */}
       {activeTab === "cheat" && <TheoryCheatSheet />}
+
+      {/* Tab 6: Live Mic Scale & Note Trainer */}
+      {activeTab === "trainer" && <LiveScaleTrainer />}
 
       {/* Tab 1: Scale & Mode Explorer */}
       {activeTab === "scales" && (
