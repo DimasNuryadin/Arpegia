@@ -15,6 +15,10 @@ import {
   transposeChord,
   transposeNoteName,
 } from "../../lib/chord-transposer";
+import {
+  consolidateChordsByStability,
+  type ChordStabilityMode,
+} from "../../lib/chord-stability";
 import { resolveChordDiagram } from "../../lib/mock-data";
 import {
   Layers,
@@ -92,6 +96,29 @@ export default function TranscribePage() {
     capo: number;
   }>({ jobId: analysisData.job_id, transpose: 0, capo: 0 });
   const [simplifyChords, setSimplifyChords] = useState<boolean>(false);
+  const [stabilityMode, setStabilityMode] =
+    useState<ChordStabilityMode>("balanced");
+
+  // Consolidate chord segments according to selected stability mode (Detail / Normal / 1 Bar)
+  const stabilizedChords = useMemo(() => {
+    return consolidateChordsByStability(
+      analysisData.chords || [],
+      stabilityMode,
+      {
+        downbeats: analysisData.downbeats,
+        bpm: analysisData.metadata.bpm,
+        timeSignature: analysisData.metadata.time_signature,
+        totalDuration: analysisData.metadata.duration,
+      }
+    );
+  }, [
+    analysisData.chords,
+    analysisData.downbeats,
+    analysisData.metadata.bpm,
+    analysisData.metadata.time_signature,
+    analysisData.metadata.duration,
+    stabilityMode,
+  ]);
 
   const transposeSemitones =
     musicianSettings.jobId === analysisData.job_id
@@ -126,14 +153,14 @@ export default function TranscribePage() {
 
   // Transposed chords (sounding pitch before capo) for automatic Capo suggestion
   const transposedSoundingChords = useMemo(() => {
-    return (analysisData.chords || [])
+    return stabilizedChords
       .map((c) =>
         transposeSemitones !== 0
           ? transposeChord(c.chord, transposeSemitones)
           : c.chord
       )
       .filter((c) => c && c.toUpperCase() !== "N");
-  }, [analysisData.chords, transposeSemitones]);
+  }, [stabilizedChords, transposeSemitones]);
 
   const transposedKeySignature = useMemo(() => {
     return formatKeySignature(analysisData.metadata.key, transposeSemitones);
@@ -159,11 +186,11 @@ export default function TranscribePage() {
     return suggestBestCapo(transposedSoundingChords, transposedKeySignature);
   }, [transposedSoundingChords, transposedKeySignature]);
 
-  // Compute displayed chord diagrams synchronized with Transpose, Capo, and Simple/Full toggle
+  // Compute displayed chord diagrams synchronized with Transpose, Capo, Stability, and Simple/Full toggle
   const displayChordDiagrams = useMemo(() => {
     const seen = new Set<string>();
     const list = [];
-    for (const item of analysisData.chords || []) {
+    for (const item of stabilizedChords) {
       const label = transformChordForUi(
         item.chord,
         transposeSemitones,
@@ -180,7 +207,7 @@ export default function TranscribePage() {
     }
     return list;
   }, [
-    analysisData.chords,
+    stabilizedChords,
     analysisData.chord_diagrams,
     transposeSemitones,
     capoFret,
@@ -325,7 +352,7 @@ export default function TranscribePage() {
             <MetadataCard
               metadata={metadataWithTransposedKey}
               chordsCount={
-                (analysisData.chords || []).filter(
+                stabilizedChords.filter(
                   (c) => c.chord && c.chord.toUpperCase() !== "N" && c.chord !== "—"
                 ).length
               }
@@ -479,6 +506,40 @@ export default function TranscribePage() {
                   Full (7th / Slash)
                 </button>
               </div>
+
+              {/* Chord Stability Toggle: Detail / Normal / 1 Bar */}
+              <div
+                role="group"
+                aria-label="Chord change stability mode"
+                title="Atur kestabilan pergantian chord agar tidak terlalu cepat berubah"
+                className="inline-flex items-center bg-inset border border-border-subtle rounded-lg p-0.5 font-mono text-xs"
+              >
+                <span className="hidden sm:inline text-[10px] text-ink-muted px-1.5">
+                  Stability
+                </span>
+                {(
+                  [
+                    { id: "detail", label: "Detail" },
+                    { id: "balanced", label: "Normal" },
+                    { id: "bar", label: "1 Bar" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setStabilityMode(opt.id)}
+                    aria-pressed={stabilityMode === opt.id}
+                    data-testid={`stability-${opt.id}-btn`}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      stabilityMode === opt.id
+                        ? "bg-ink-primary text-canvas font-semibold"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Right: Fast Mode Status + Optional Full Mode Tab Extraction Button */}
@@ -511,7 +572,7 @@ export default function TranscribePage() {
             <div className="xl:col-span-8 min-w-0">
               <AudioPlayerTimeline
                 key={analysisData.job_id}
-                chords={analysisData.chords}
+                chords={stabilizedChords}
                 totalDuration={analysisData.metadata.duration}
                 audioFile={uploadedFile}
                 beats={analysisData.beats}
@@ -545,7 +606,7 @@ export default function TranscribePage() {
                   if (transposeSemitones === 0 && capoFret === 0 && !simplifyChords) {
                     setSelectedVoicingChord(chordName);
                   } else {
-                    const matchedOriginal = (analysisData.chords || []).find(
+                    const matchedOriginal = stabilizedChords.find(
                       (c) =>
                         transformChordForUi(
                           c.chord,

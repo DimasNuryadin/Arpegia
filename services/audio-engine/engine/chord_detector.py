@@ -44,8 +44,8 @@ class ChordDetector:
         ("7", [0, 4, 7, 10], "7", 0.095),
         ("maj7", [0, 4, 7, 11], "maj7", 0.095),
         ("m7", [0, 3, 7, 10], "m7", 0.095),
-        ("sus2", [0, 2, 7], "sus2", 0.04),
-        ("sus4", [0, 5, 7], "sus4", 0.04),
+        ("sus2", [0, 2, 7], "sus2", 0.068),
+        ("sus4", [0, 5, 7], "sus4", 0.068),
         ("dim", [0, 3, 6], "dim", 0.03),
         ("dim7", [0, 3, 6, 9], "dim7", 0.110),
         ("m7b5", [0, 3, 6, 10], "m7b5", 0.110),
@@ -84,8 +84,8 @@ class ChordDetector:
         self,
         sample_rate: int = 22050,
         hop_length: int = 512,
-        min_segment_duration: float = 0.40,
-        stay_probability: float = 0.88,
+        min_segment_duration: float = 0.75,
+        stay_probability: float = 0.95,
         snap_tolerance_seconds: float = 0.12,
     ):
         self.sample_rate = sample_rate
@@ -219,14 +219,16 @@ class ChordDetector:
                 trans[i, j] = w
 
         # Scale off-diagonals relative to row max instead of dividing across 168 states
-        # so log_stay - max_off_diag = ln(p_stay / (1 - p_stay)) (~1.99 nats for 0.88)
-        p_stay = float(np.clip(self.stay_probability, 0.5, 0.98))
+        # so log_stay - max_off_diag = ln(p_stay / (1 - p_stay)) (~2.94 nats for 0.95)
+        p_stay = float(np.clip(self.stay_probability, 0.5, 0.985))
         for i in range(n):
             trans[i, i] = 0.0
             row_max = float(np.max(trans[i]))
+            # Allow exiting 'N' (No-Chord) more readily when real harmony enters
+            row_stay = min(p_stay, 0.88) if i == self.no_chord_idx else p_stay
             if row_max > 0:
-                trans[i] *= (1.0 - p_stay) / row_max
-            trans[i, i] = p_stay
+                trans[i] *= (1.0 - row_stay) / row_max
+            trans[i, i] = row_stay
 
         return np.log(np.maximum(trans, 1e-12))
 
@@ -701,6 +703,59 @@ class ChordDetector:
                 consolidated[-1]["indices"].extend(run["indices"])
             else:
                 consolidated.append(run)
+
+        # Absorb short same-root sus/color flickers (e.g. F#sus2 -> F#m, Asus4 -> A)
+        # while preserving distinct major vs minor qualities and genuine >=1.15s holds.
+        def _family_compatible(st_a: int, st_b: int) -> bool:
+            if st_a == self.no_chord_idx or st_b == self.no_chord_idx:
+                return False
+            if self.state_roots[st_a] != self.state_roots[st_b]:
+                return False
+            qa = self.state_qualities[st_a]
+            qb = self.state_qualities[st_b]
+            sus_set = {"sus2", "sus4"}
+            if qa in sus_set or qb in sus_set:
+                return True
+            maj_family = {"maj", "maj7", "add9", "6", "7", "5"}
+            min_family = {"min", "m7"}
+            return (qa in maj_family and qb in maj_family) or (qa in min_family and qb in min_family)
+
+        folded: List[Dict[str, Any]] = []
+        for idx, run in enumerate(consolidated):
+            seg_dur = run["end_time"] - run["start_time"]
+            absorbed = False
+            if seg_dur < 1.15:
+                prev_run = folded[-1] if folded else None
+                next_run = consolidated[idx + 1] if idx + 1 < len(consolidated) else None
+                prev_ok = (
+                    prev_run is not None
+                    and _family_compatible(run["state"], prev_run["state"])
+                    and (prev_run["end_time"] - prev_run["start_time"]) > seg_dur
+                )
+                next_ok = (
+                    next_run is not None
+                    and _family_compatible(run["state"], next_run["state"])
+                    and (next_run["end_time"] - next_run["start_time"]) > seg_dur
+                )
+                if prev_ok and (
+                    not next_ok
+                    or (prev_run["end_time"] - prev_run["start_time"])
+                    >= (next_run["end_time"] - next_run["start_time"])
+                ):
+                    prev_run["end_time"] = run["end_time"]
+                    prev_run["indices"].extend(run["indices"])
+                    absorbed = True
+                elif next_ok and next_run is not None:
+                    next_run["start_time"] = run["start_time"]
+                    next_run["indices"] = list(run["indices"]) + next_run["indices"]
+                    absorbed = True
+            if not absorbed:
+                if folded and folded[-1]["state"] == run["state"]:
+                    folded[-1]["end_time"] = run["end_time"]
+                    folded[-1]["indices"].extend(run["indices"])
+                else:
+                    folded.append(run)
+        consolidated = folded
 
         # Snap interior chord transitions to the nearest beat if within snap_tolerance_seconds (< 120ms)
         if beat_times is not None and len(beat_times) >= 2 and len(consolidated) > 1:
